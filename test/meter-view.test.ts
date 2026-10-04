@@ -290,6 +290,32 @@ test('Trends retains aggregate dataset instead of all historical prompt rows', a
   assert.ok((view as any).trendDataset);
 });
 
+test('constrained Trends retain layout headers and count only omitted date buckets', async () => {
+  const catalog = new FakeCatalog();
+  const sessions = Array.from({ length: 30 }, (_, i) => summary(`/day${i}`, new Date(2026, 8, i + 1).getTime()));
+  catalog.byMonth.set('2026-09', sessions);
+  const view = await MeterView.create(new FakeTui() as any, {}, catalog, () => {}, { now: new Date(sep) });
+  view.handleInput('\t');
+  await view.whenIdle();
+  for (const width of [108, 72]) {
+    const lines = view.render(width);
+    const dates = lines.filter(line => /^\s+Sep \d+/.test(line));
+    const omitted = Number(lines.find(line => line.includes('earlier rows'))?.match(/… (\d+)/)?.[1]);
+    assert.equal(omitted + dates.length, 30);
+    assert.match(dates.at(-1)!, /Sep 30/);
+    assert.match(dates[0]!, new RegExp(`Sep ${31 - dates.length}\\b`));
+    assert.ok(lines.length <= 24);
+    if (width === 108) {
+      const heading = lines.findIndex(line => /Date\s+Time\s+Input\s+Output\s+Cache\s+Cost\s+Activity/.test(line));
+      assert.ok(heading > 0);
+      assert.match(lines[heading - 1]!, /^\s+─+$/);
+      assert.equal(lines[heading - 1], lines[heading + 1]);
+    } else {
+      assert.match(dates.at(-1)!, /Sep 30 · 00:01/);
+    }
+  }
+});
+
 test('busy History keeps the selected nested prompt visible within terminal-height viewport', async () => {
   const busy = Array.from({ length: 20 }, (_, i) => summary(`/s${i}`, sep - i * 60_000));
   const catalog: any = new FakeCatalog();

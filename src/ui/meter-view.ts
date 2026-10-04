@@ -11,7 +11,7 @@ import {
   type TrendSummaryBucket,
 } from '../trends.ts';
 import { renderHistory, type HistorySelection, type MeterThemeLike } from './render-history.ts';
-import { renderTrends } from './render-trends.ts';
+import { renderTrendSections, type TrendRenderSections } from './render-trends.ts';
 
 export type MeterViewResult =
   | { kind: 'close' }
@@ -281,12 +281,10 @@ export class MeterView implements Component {
     return [...header, ...body.slice(start, start + bodyLimit)];
   }
 
-  private trendsViewport(lines: string[], maxLines: number | undefined): string[] {
+  private trendsViewport({ headers: header, rows: body }: TrendRenderSections, maxLines: number | undefined): string[] {
+    const lines = [...header, ...body];
     if (!maxLines || lines.length <= maxLines) return lines;
-    const headerCount = Math.min(4, lines.length);
-    const header = lines.slice(0, headerCount);
-    const body = lines.slice(headerCount);
-    const bodyLimit = Math.max(1, maxLines - headerCount);
+    const bodyLimit = Math.max(1, maxLines - header.length);
     if (body.length <= bodyLimit) return lines;
     if (bodyLimit === 1) return [...header, body.at(-1)!];
     const visibleCount = bodyLimit - 1;
@@ -315,7 +313,7 @@ export class MeterView implements Component {
           bodyLimit,
         )
       : this.trendsViewport(
-          renderTrends({ range: this.range, buckets: this.buckets, width: contentWidth, theme: this.theme }),
+          renderTrendSections({ range: this.range, buckets: this.buckets, width: contentWidth, theme: this.theme }),
           bodyLimit,
         );
 

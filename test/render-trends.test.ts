@@ -160,6 +160,18 @@ test('range controls the automatic date grouping', () => {
   assert.match(monthly, /Sep 2026/);
 });
 
+test('table bars scale directly to the usable column at constrained widths', () => {
+  const buckets = [5_000, 10_000].map((time, i) => bucket(new Date(2026, 8, 29 + i).getTime(), {
+    hasActivity: true, timeKnown: true, time,
+  }));
+  for (const [width, expected] of [[86, [7, 14]], [90, [9, 18]]] as const) {
+    const bars = renderTrends({ range: '7d', width, buckets })
+      .filter(line => line.startsWith('Sep '))
+      .map(line => (line.match(/█/g) ?? []).length);
+    assert.deepEqual(bars, expected);
+  }
+});
+
 test('narrow trends preserve the live-meter separator grammar', () => {
   const row = bucket(new Date(2026, 8, 28).getTime(), {
     hasActivity: true,

@@ -116,12 +116,23 @@ function compactBucketLine(
   );
 }
 
-export function renderTrends(options: {
+export interface TrendRenderSections {
+  headers: string[];
+  rows: string[];
+}
+
+export function renderTrends(options: Parameters<typeof renderTrendSections>[0]): string[] {
+  const { headers, rows } = renderTrendSections(options);
+  return [...headers, ...rows];
+}
+
+export function renderTrendSections(options: {
   range: TrendRange;
   buckets: TrendSummaryBucket[];
   width: number;
   theme?: MeterThemeLike;
-}): string[] {
+}): TrendRenderSections {
+  const rows: string[] = [];
   const width = Math.max(1, Math.floor(options.width));
   const rangeChoices = RANGES
     .map((range) => activeChoice(options.theme, range === 'all' ? 'All' : range, range === options.range))
@@ -141,28 +152,29 @@ export function renderTrends(options: {
     lines.push(themeFg(options.theme, 'accent', themeBold(options.theme, `By ${grouping}`)));
     lines.push(themeFg(options.theme, 'dim', '─'.repeat(sectionWidth)));
     lines.push(themeFg(options.theme, 'muted', 'No history'));
-    return lines;
+    return { headers: lines, rows };
   }
 
   const activeRows = options.buckets
     .map((bucket, index) => ({ bucket, index }))
     .filter(({ bucket }) => bucket.hasActivity);
-  const activity = scaleTrendActivity(options.buckets, 20);
+
 
   if (activeRows.length === 0) {
     const sectionWidth = Math.min(width, 72);
     lines.push(themeFg(options.theme, 'accent', themeBold(options.theme, `By ${grouping}`)));
     lines.push(themeFg(options.theme, 'dim', '─'.repeat(sectionWidth)));
     lines.push(themeFg(options.theme, 'muted', 'No activity in this range'));
-    return lines;
+    return { headers: lines, rows };
   }
 
   if (width < 86) {
+    const activity = scaleTrendActivity(options.buckets, 20);
     const sectionWidth = Math.min(width, 72);
     lines.push(themeFg(options.theme, 'accent', themeBold(options.theme, `By ${grouping}`)));
     lines.push(themeFg(options.theme, 'dim', '─'.repeat(sectionWidth)));
     for (const { bucket, index } of activeRows) {
-      lines.push(
+      rows.push(
         compactBucketLine(
           bucket,
           bucketLabel(bucket, options.range),
@@ -172,7 +184,7 @@ export function renderTrends(options: {
         ),
       );
     }
-    return lines;
+    return { headers: lines, rows };
   }
 
   const labels = activeRows.map(({ bucket }) => bucketLabel(bucket, options.range));
@@ -185,6 +197,7 @@ export function renderTrends(options: {
   const fixedWidth =
     dateWidth + timeWidth + inputWidth + outputWidth + cacheWidth + costWidth + (6 * 2);
   const activityWidth = Math.min(20, Math.max(4, width - fixedWidth));
+  const activity = scaleTrendActivity(options.buckets, activityWidth);
 
   const header = [
     padRight('Date', dateWidth),
@@ -204,7 +217,7 @@ export function renderTrends(options: {
   for (let rowIndex = 0; rowIndex < activeRows.length; rowIndex++) {
     const { bucket, index } = activeRows[rowIndex]!;
     const label = labels[rowIndex]!;
-    const barLength = Math.min(activityWidth, activity[index] ?? 0);
+    const barLength = activity[index] ?? 0;
     const barText = (barLength > 0 ? '█'.repeat(barLength) : '·').padEnd(activityWidth);
     const bar = themeFg(options.theme, barLength > 0 ? 'accent' : 'muted', barText);
     const line = [
@@ -216,8 +229,8 @@ export function renderTrends(options: {
       padLeft(costValue(bucket), costWidth),
       bar,
     ].join('  ');
-    lines.push(truncateToWidth(line, width, '…'));
+    rows.push(truncateToWidth(line, width, '…'));
   }
 
-  return lines;
+  return { headers: lines, rows };
 }
