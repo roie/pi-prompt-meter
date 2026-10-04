@@ -99,6 +99,36 @@ test('month paging loads that month prompts and resets selection to its first pr
   assert.deepEqual(state.selected, { kind: 'prompt', sessionPath: '/aug', rowIndex: 0, userEntryId: 'u' });
 });
 
+test('overlapping month loads cannot restore stale sessions or activate stale selection', async () => {
+  const catalog = new FakeCatalog();
+  const july = summary('/july', new Date(2026, 6, 10).getTime());
+  catalog.byMonth.set('2026-07', [july]);
+  const releases = new Map<string, (sessions: SessionHistorySummary[]) => void>();
+  const original = catalog.sessionsForMonth.bind(catalog);
+  catalog.sessionsForMonth = key => key === '2026-09'
+    ? original(key)
+    : new Promise(resolve => releases.set(key, resolve));
+  let result: unknown;
+  const view = await MeterView.create(new FakeTui() as any, {}, catalog, r => { result = r; });
+  view.handleInput('\u001b[D');
+  const augustLoad = view.whenIdle();
+  view.handleInput('\u001b[D');
+  const julyLoad = view.whenIdle();
+  assert.equal(view.snapshot().month, '2026-07');
+  assert.deepEqual(view.snapshot().sessions, []);
+  view.handleInput('\u001b[B');
+  view.handleInput('\r');
+  assert.equal(result, undefined);
+  releases.get('2026-07')!([july]);
+  await julyLoad;
+  releases.get('2026-08')!(catalog.byMonth.get('2026-08')!);
+  await augustLoad;
+  assert.deepEqual(view.snapshot().sessions, [july]);
+  assert.equal(view.snapshot().selected?.sessionPath, '/july');
+  view.handleInput('\r');
+  assert.deepEqual(result, { kind: 'navigate', sessionPath: '/july', userEntryId: 'u' });
+});
+
 test('up/down navigate prompts only and Enter always jumps to the selected prompt', async () => {
   const { view, getResult } = await makeView();
 

@@ -60,6 +60,7 @@ export class MeterView implements Component {
   private buckets: TrendSummaryBucket[] = [];
   private pending: Promise<void> = Promise.resolve();
   private closed = false;
+  private monthLoadGeneration = 0;
 
   private readonly tui: TUI;
   private readonly theme: MeterThemeLike;
@@ -116,12 +117,17 @@ export class MeterView implements Component {
   }
 
   private async loadMonth(requestRender = true): Promise<void> {
-    const headers = await this.catalog.sessionsForMonth(this.month);
+    const month = this.month;
+    const generation = ++this.monthLoadGeneration;
+    this.sessions = [];
+    this.selected = undefined;
+    const headers = await this.catalog.sessionsForMonth(month);
     const sessions: SessionHistorySummary[] = [];
     for (const header of headers) {
       const details = await this.catalog.loadDetails(header.sessionPath);
       sessions.push(details ?? header);
     }
+    if (generation !== this.monthLoadGeneration || month !== this.month || this.closed) return;
     this.sessions = sessions;
     this.chooseDefaultSelection();
     if (requestRender) this.tui.requestRender();
