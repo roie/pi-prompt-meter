@@ -2,6 +2,7 @@ import { Text, type Component } from '@earendil-works/pi-tui';
 import { formatMeter, type AgentActivityCounts, type MeterLabel, type UsageTotals } from '../format.ts';
 import { parseMeterHistoryRecord } from '../history/record.ts';
 import type { MeterHistoryOutcome, MeterHistoryRecordV1 } from '../history/types.ts';
+import { formatTimeRange } from './time-range.ts';
 
 export interface EntryThemeLike {
   fg(role: string, text: string): string;
@@ -52,6 +53,7 @@ export function formatMeterHistoryEntry(data: unknown): { label: MeterLabel; tex
       usage,
       record.billing === 'subscription',
       activity,
+      formatTimeRange(record.startedAt, record.endedAt, true),
     ),
   };
 }

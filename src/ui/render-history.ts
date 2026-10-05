@@ -1,6 +1,7 @@
 import { truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
 import { formatCost, formatDuration, formatTokens } from '../format.ts';
 import type { PromptHistoryRow, SessionHistorySummary } from '../history/types.ts';
+import { formatCompactTime, formatDate, formatTime, formatTimeRange, sameLocalDate } from './time-range.ts';
 
 export type HistorySelection = {
   kind: 'prompt';
@@ -58,36 +59,6 @@ export interface RenderHistoryOptions {
 }
 
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-const SHORT_MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-
-function sameLocalDate(a: Date, b: Date): boolean {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-}
-
-function formatDate(ms: number): string {
-  const d = new Date(ms);
-  return `${SHORT_MONTHS[d.getMonth()]} ${d.getDate()}`;
-}
-
-function formatTime(ms: number): string {
-  const d = new Date(ms);
-  let hour = d.getHours();
-  const minute = String(d.getMinutes()).padStart(2, '0');
-  const suffix = hour >= 12 ? 'PM' : 'AM';
-  hour %= 12;
-  if (hour === 0) hour = 12;
-  return `${hour}:${minute} ${suffix}`;
-}
-
-function formatCompactTime(ms: number): string {
-  const d = new Date(ms);
-  let hour = d.getHours();
-  const minute = String(d.getMinutes()).padStart(2, '0');
-  hour %= 12;
-  if (hour === 0) hour = 12;
-  return `${hour}:${minute}`;
-}
-
 function monthLabel(key: string): string {
   const match = /^(\d{4})-(\d{2})$/.exec(key);
   if (!match) return key;
@@ -115,7 +86,7 @@ function formatPromptRange(row: PromptHistoryRow, compact = false): string {
   if (!sameLocalDate(a, b)) return compact ? `${formatDate(row.startedAt)}→${formatDate(row.endedAt)}` : `${formatDate(row.startedAt)} · ${formatTime(row.startedAt)} → ${formatDate(row.endedAt)} · ${formatTime(row.endedAt)}`;
   return compact
     ? `${formatCompactTime(row.startedAt)}–${formatCompactTime(row.endedAt)}`
-    : `${formatTime(row.startedAt)}–${formatTime(row.endedAt)}`;
+    : formatTimeRange(row.startedAt, row.endedAt);
 }
 
 function formatHistoryDuration(row: PromptHistoryRow): string {

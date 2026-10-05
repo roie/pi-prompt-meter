@@ -51,6 +51,14 @@ test('formats Working meter with cache write hidden at zero', () => {
   );
 });
 
+test('Working stays byte-for-byte unchanged even if a clock range is supplied', () => {
+  const activity = { turns: 3, toolCalls: 7, compactions: 1 };
+  const usage = { ...baseUsage, input: 12_000, output: 640, cacheRead: 210_000, cost: 0.004 };
+  const expected = 'Working · 00:22 · ↑12k ↓640 R210k · ↻3 TC7 Cmp1 · $0.004 (sub)';
+  assert.equal(formatMeter('Working', 22_000, usage, true, activity), expected);
+  assert.equal(formatMeter('Working', 22_000, usage, true, activity, '4:29–4:51 PM'), expected);
+});
+
 test('shows cache write only when non-zero', () => {
   assert.equal(
     formatMeter('Done', 277_000, { ...baseUsage, cacheWrite: 12_000 }, false),

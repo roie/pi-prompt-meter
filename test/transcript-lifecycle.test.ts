@@ -42,7 +42,8 @@ function harness() {
       notify: (text: string) => notices.push(text),
     },
   };
-  const runtime = { now: () => 1000, setInterval: () => 1, clearInterval: () => {} };
+  let now = new Date(2026, 8, 30, 16, 29).getTime();
+  const runtime = { now: () => now, setInterval: () => 1, clearInterval: () => {} };
   const reload = async () => {
     handlers.clear(); renderers.clear();
     registerPromptMeter(pi, runtime);
@@ -64,10 +65,34 @@ function harness() {
   };
   registerPromptMeter(pi, runtime);
   return { entries, renderers, widgets, notices, emit, begin, settle, reload,
+    advance: (ms: number) => { now += ms; },
     fail: (value: typeof failure) => { failure = value; },
     working: () => working,
     texts: () => rows.flatMap(row => row.render(160)).filter(line => /Prompt Meter ·|Canceled ·|Error ·/.test(line)),
   };
+}
+
+for (const [outcome, label] of [['completed', 'Prompt Meter'], ['aborted', 'Canceled'], ['error', 'Error']]) {
+  test(`${label} clock range survives JSON persistence and real Pi entry-component reload unchanged`, async () => {
+    const h = harness();
+    await h.begin();
+    assert.equal(h.working(), 'Working · 00:00 · ↑0 ↓0 R0 · ↻0 TC0 Cmp0 · $0.000');
+    h.advance(2 * 60_000);
+    await h.emit('ui_prompt_start', { reason: 'ui_prompt', kind: 'confirm' });
+    h.advance(10 * 60_000);
+    await h.emit('ui_prompt_end', { reason: 'ui_prompt', kind: 'confirm' });
+    h.advance(10 * 60_000);
+    await h.settle(outcome);
+    const rendered = h.texts();
+    assert.equal(rendered.length, 1);
+    assert.ok(rendered[0]!.includes(`${label} · 4:29–4:51 PM · 12:00 · ↑0 ↓0 R0 · ↻0 TC0 Cmp0 · $0.000`));
+    assert.equal(h.entries.find(e => e.type === 'custom')?.data.startedAt, new Date(2026, 8, 30, 16, 29).getTime());
+    assert.equal(h.entries.find(e => e.type === 'custom')?.data.endedAt, new Date(2026, 8, 30, 16, 51).getTime());
+    await h.reload();
+    assert.deepEqual(h.texts(), rendered);
+    assert.equal(h.widgets.size, 0);
+    assert.equal(h.working(), undefined);
+  });
 }
 
 test('opening context before a real prompt does not meter its empty synthetic probe', async () => {

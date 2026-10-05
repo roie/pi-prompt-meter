@@ -28,7 +28,7 @@ class FakePi {
 }
 
 class FakeClock {
-  nowMs = 0;
+  nowMs = new Date(2026, 8, 30, 16, 29).getTime();
   nextId = 1;
   intervals = new Map<number, () => void>();
 
@@ -164,7 +164,7 @@ test('settled result belongs to the transcript instead of the editor or footer',
 
   assert.equal(ctx.ui.status.has('pi-prompt-meter'), false);
   assert.equal(ctx.ui.widgets.size, 0);
-  assert.equal(meterWidgetText(ctx), '[dim]Prompt Meter · 00:00 · ↑0 ↓0 R0 · ↻0 TC0 Cmp0 · $0.000[/dim]');
+  assert.equal(meterWidgetText(ctx), '[dim]Prompt Meter · 4:29–4:29 PM · 00:00 · ↑0 ↓0 R0 · ↻0 TC0 Cmp0 · $0.000[/dim]');
   assert.equal(ctx.ui.working.at(-1), undefined);
 });
 
@@ -186,7 +186,7 @@ test('multiple assistant messages aggregate into a Prompt Meter transcript row',
 
   assert.equal(
     meterWidgetText(ctx),
-    '[dim]Prompt Meter · 00:04 · ↑15 ↓3 R27 W7 · ↻0 TC0 Cmp0 · $0.015 (sub)[/dim]',
+    '[dim]Prompt Meter · 4:29–4:29 PM · 00:04 · ↑15 ↓3 R27 W7 · ↻0 TC0 Cmp0 · $0.015 (sub)[/dim]',
   );
   assert.equal(ctx.ui.working.at(-1), undefined);
   assert.equal(clock.intervals.size, 0);
@@ -213,7 +213,7 @@ test('cloned assistant streaming snapshots are finalized exactly once', async ()
   await pi.emit('agent_before_settle', { type: 'agent_before_settle', outcome: 'completed' }, ctx);
   await pi.emit('agent_settled', { type: 'agent_settled' }, ctx);
 
-  assert.equal(meterWidgetText(ctx), '[dim]Prompt Meter · 00:00 · ↑10 ↓2 R25 · ↻0 TC0 Cmp0 · $0.010[/dim]');
+  assert.equal(meterWidgetText(ctx), '[dim]Prompt Meter · 4:29–4:29 PM · 00:00 · ↑10 ↓2 R25 · ↻0 TC0 Cmp0 · $0.010[/dim]');
 });
 
 test('canceled prompt keeps the last streamed usage when the terminal message reports zero', async () => {
@@ -233,7 +233,7 @@ test('canceled prompt keeps the last streamed usage when the terminal message re
   await pi.emit('agent_before_settle', { type: 'agent_before_settle', outcome: 'aborted' }, ctx);
   await pi.emit('agent_settled', { type: 'agent_settled' }, ctx);
 
-  assert.equal(meterWidgetText(ctx), 'Canceled · 00:00 · ↑12 ↓3 R30 · ↻0 TC0 Cmp0 · $0.012');
+  assert.equal(meterWidgetText(ctx), 'Canceled · 4:29–4:29 PM · 00:00 · ↑12 ↓3 R30 · ↻0 TC0 Cmp0 · $0.012');
 });
 
 test('tool-result usage is included when Pi supplies it', async () => {
@@ -246,7 +246,7 @@ test('tool-result usage is included when Pi supplies it', async () => {
   await pi.emit('agent_before_settle', { type: 'agent_before_settle', outcome: 'completed' }, ctx);
   await pi.emit('agent_settled', { type: 'agent_settled' }, ctx);
 
-  assert.equal(meterWidgetText(ctx), '[dim]Prompt Meter · 00:00 · ↑3 ↓1 R9 · ↻0 TC0 Cmp0 · $0.004[/dim]');
+  assert.equal(meterWidgetText(ctx), '[dim]Prompt Meter · 4:29–4:29 PM · 00:00 · ↑3 ↓1 R9 · ↻0 TC0 Cmp0 · $0.004[/dim]');
 });
 
 test('automatic compaction usage is included exactly once', async () => {
@@ -265,7 +265,7 @@ test('automatic compaction usage is included exactly once', async () => {
   await pi.emit('agent_before_settle', { type: 'agent_before_settle', outcome: 'completed' }, ctx);
   await pi.emit('agent_settled', { type: 'agent_settled' }, ctx);
 
-  assert.equal(meterWidgetText(ctx), '[dim]Prompt Meter · 00:00 · ↑100 ↓20 R200 · ↻0 TC0 Cmp1 · $0.100[/dim]');
+  assert.equal(meterWidgetText(ctx), '[dim]Prompt Meter · 4:29–4:29 PM · 00:00 · ↑100 ↓20 R200 · ↻0 TC0 Cmp1 · $0.100[/dim]');
 });
 
 test('blocking UI wait time is excluded from the prompt timer', async () => {
@@ -283,7 +283,7 @@ test('blocking UI wait time is excluded from the prompt timer', async () => {
   await pi.emit('agent_before_settle', { type: 'agent_before_settle', outcome: 'completed' }, ctx);
   await pi.emit('agent_settled', { type: 'agent_settled' }, ctx);
 
-  assert.match(meterWidgetText(ctx) ?? '', /\[dim\]Prompt Meter · 00:05 ·.*\[\/dim\]/);
+  assert.match(meterWidgetText(ctx) ?? '', /\[dim\]Prompt Meter · 4:29–4:29 PM · 00:05 ·.*\[\/dim\]/);
 });
 
 test('agent_end does not finalize because recovery may continue', async () => {

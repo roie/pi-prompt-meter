@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { registerPromptMeter } from '../src/index.ts';
+import { formatTimeRange } from '../src/ui/time-range.ts';
 
 class FakePi {
   handlers = new Map<string, Array<(event: any, ctx: any) => unknown>>();
@@ -195,7 +196,7 @@ test('settled prompt persists one exact record and renders it as a durable trans
   assert.equal(ctx.widgets.has('pi-prompt-meter'), false);
   assert.equal(
     transcriptMeterText(pi, ctx),
-    '[dim]Prompt Meter · 00:05 · ↑155 ↓26 R410 W4 · ↻2 TC2 Cmp1 · $0.036 (sub)[/dim]',
+    `[dim]Prompt Meter · ${formatTimeRange(0, 5_000, true)} · 00:05 · ↑155 ↓26 R410 W4 · ↻2 TC2 Cmp1 · $0.036 (sub)[/dim]`,
   );
 });
 
@@ -255,7 +256,7 @@ test('canceled and error prompts persist their exact outcomes', async () => {
     assert.equal(pi.appended[0]?.data.outcome, storedOutcome);
     assert.equal(pi.appended[0]?.data.billing, 'metered');
     assert.equal(ctx.widgets.has('pi-prompt-meter'), false);
-    assert.match(transcriptMeterText(pi, ctx) ?? '', new RegExp(`^${label} · 00:01 ·`));
+    assert.ok((transcriptMeterText(pi, ctx) ?? '').startsWith(`${label} · ${formatTimeRange(0, 1_500, true)} · 00:01 ·`));
   }
 });
 
@@ -279,7 +280,7 @@ test('exact history duration excludes time paused for UI input', async () => {
   assert.equal(pi.appended[0]?.data.endedAt, 15_000);
   assert.equal(pi.appended[0]?.data.durationMs, 5_000);
   assert.equal(ctx.widgets.has('pi-prompt-meter'), false);
-  assert.match(transcriptMeterText(pi, ctx) ?? '', /Prompt Meter · 00:05 ·/);
+  assert.ok((transcriptMeterText(pi, ctx) ?? '').includes(`Prompt Meter · ${formatTimeRange(0, 15_000, true)} · 00:05 ·`));
 });
 
 test('history billing records subscription, metered, and unknown explicitly', async () => {
@@ -366,7 +367,7 @@ test('history read failures are isolated from ordinary live-meter prompts', asyn
 
   assert.equal(historyReads, 0);
   assert.equal(ctx.widgets.has('pi-prompt-meter'), false);
-  assert.match(transcriptMeterText(pi, ctx) ?? '', /Prompt Meter · 00:02 ·/);
+  assert.ok((transcriptMeterText(pi, ctx) ?? '').includes(`Prompt Meter · ${formatTimeRange(0, 2_000, true)} · 00:02 ·`));
 });
 
 test('/meter is lazy, TUI-only, and delegates navigation target', async () => {

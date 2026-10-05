@@ -56,6 +56,7 @@ export function formatMeter(
   usage: UsageTotals,
   subscription: boolean,
   activity?: AgentActivityCounts,
+  timeRange?: string,
 ): string {
   const tokens = [
     `↑${formatTokens(usage.input)}`,
@@ -64,11 +65,9 @@ export function formatMeter(
   ];
   if (usage.cacheWrite > 0) tokens.push(`W${formatTokens(usage.cacheWrite)}`);
 
-  const parts = [
-    label,
-    formatDuration(elapsedMs),
-    tokens.join(' '),
-  ];
+  const parts: string[] = [label];
+  if (timeRange && label !== 'Working') parts.push(timeRange);
+  parts.push(formatDuration(elapsedMs), tokens.join(' '));
   if (activity) parts.push(formatActivity(activity));
   parts.push(`${formatCost(usage.cost)}${subscription ? ' (sub)' : ''}`);
   return parts.join(' · ');
