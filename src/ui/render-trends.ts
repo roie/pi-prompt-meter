@@ -176,8 +176,17 @@ export function renderTrendSections(options: {
   const outputWidth = 8;
   const cacheWidth = 8;
   const costWidth = 9;
-  const countWidth = Math.max(12, ...activeRows.map(({ bucket }) => visibleWidth(formatOptionalActivity(bucket))));
-  const fixedWidth = dateWidth + timeWidth + inputWidth + outputWidth + cacheWidth + countWidth + costWidth + 7;
+  const countColumns = ([
+    { field: 'turns', label: 'Turns' },
+    { field: 'toolCalls', label: 'Tools' },
+    { field: 'compactions', label: 'Cmp' },
+  ] as const).map(({ field, label }) => ({
+    field,
+    label,
+    width: Math.max(label.length, ...activeRows.map(({ bucket }) => String(bucket[field] ?? '—').length)),
+  }));
+  const countWidth = countColumns.reduce((sum, column) => sum + column.width, 0);
+  const fixedWidth = dateWidth + timeWidth + inputWidth + outputWidth + cacheWidth + countWidth + costWidth + 9;
   const groupingTitle = `By ${grouping} · ↻ Turns · TC Tool calls · Cmp Compactions`;
 
   if (width < 86 || width < fixedWidth + 4 || options.compact) {
@@ -210,12 +219,12 @@ export function renderTrendSections(options: {
     padLeft('Input', inputWidth),
     padLeft('Output', outputWidth),
     padLeft('Cache', cacheWidth),
-    padRight('↻ / TC / Cmp', countWidth),
+    ...countColumns.map(column => padLeft(column.label, column.width)),
     padLeft('Cost', costWidth),
     padRight('Activity', activityWidth),
   ].join(' ');
   const tableWidth = Math.min(width, visibleWidth(header));
-  lines.push(themeFg(options.theme, 'accent', themeBold(options.theme, groupingTitle)));
+  lines.push(themeFg(options.theme, 'accent', themeBold(options.theme, `By ${grouping}`)));
   lines.push(themeFg(options.theme, 'dim', '─'.repeat(tableWidth)));
   lines.push(themeFg(options.theme, 'dim', truncateToWidth(header, width, '')));
   lines.push(themeFg(options.theme, 'dim', '─'.repeat(tableWidth)));
@@ -232,7 +241,7 @@ export function renderTrendSections(options: {
       padLeft(tokenValue(bucket, 'input', 'inputKnown', '↑'), inputWidth),
       padLeft(tokenValue(bucket, 'output', 'outputKnown', '↓'), outputWidth),
       padLeft(tokenValue(bucket, 'cache', 'cacheKnown', 'R'), cacheWidth),
-      padRight(formatOptionalActivity(bucket), countWidth),
+      ...countColumns.map(column => padLeft(String(bucket[column.field] ?? '—'), column.width)),
       padLeft(costValue(bucket), costWidth),
       bar,
     ].join(' ');

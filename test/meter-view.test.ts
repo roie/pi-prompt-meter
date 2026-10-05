@@ -372,7 +372,7 @@ test('constrained Trends retain layout headers and count only omitted date bucke
     assert.match(dates[0]!, new RegExp(`Sep ${31 - dates.length}\\b`));
     assert.ok(lines.length <= 24);
     if (width === 108) {
-      const heading = lines.findIndex(line => /Date\s+Time\s+Input\s+Output\s+Cache\s+↻ \/ TC \/ Cmp\s+Cost\s+Activity/.test(line));
+      const heading = lines.findIndex(line => /Date\s+Time\s+Input\s+Output\s+Cache\s+Turns\s+Tools\s+Cmp\s+Cost\s+Activity/.test(line));
       assert.ok(heading > 0);
       assert.match(lines[heading - 1]!, /^\s+─+$/);
       assert.equal(lines[heading - 1], lines[heading + 1]);
@@ -404,17 +404,19 @@ for (const width of [108, 72]) {
         assert.ok(lines.every(line => visibleWidth(line) <= width));
         const dates = lines.filter(line => /^\s+Sep \d+/.test(line));
         assert.match(dates.at(-1)!, /Sep 30/);
-        assert.match(dates.at(-1)!, /↻3 TC7 Cmp0/);
+        const wideTable = lines.some(line => /Turns\s+Tools\s+Cmp\s+Cost/.test(line));
+        assert.match(dates.at(-1)!, wideTable ? /R1\s+3\s+7\s+0\s+\$0\.001/ : /↻3 TC7 Cmp0/);
         const omitted = Number(lines.find(line => /earlier rows?/.test(line))?.match(/… (\d+)/)?.[1]);
         assert.equal(omitted + dates.length, 30);
-        for (const metric of ['Time', 'Input', 'Output', 'Cache', 'Cost', 'Activity', 'Turns', 'Tool calls', 'Compactions']) {
+        const counterLabels = wideTable ? ['Turns', 'Tools', 'Cmp'] : ['Turns', 'Tool calls', 'Compactions'];
+        for (const metric of ['Time', 'Input', 'Output', 'Cache', 'Cost', 'Activity', ...counterLabels]) {
           assert.ok(lines.some(line => line.includes(metric)), `missing ${metric} label`);
         }
         assert.match(lines.at(-1)!, /←→ Range · Tab History · Esc Close/);
         assert.match(lines.join('\n'), /Range:.*30d/);
         if (warningCount) assert.match(lines.join('\n'), /1 unreadable session skipped/);
         if (width === 108 && !warningCount) {
-          assert.ok(lines.some(line => /Date\s+Time\s+Input\s+Output\s+Cache\s+↻ \/ TC \/ Cmp\s+Cost\s+Activity/.test(line)));
+          assert.ok(lines.some(line => /Date\s+Time\s+Input\s+Output\s+Cache\s+Turns\s+Tools\s+Cmp\s+Cost\s+Activity/.test(line)));
         }
         if (width === 72 || (height === 14 && warningCount)) {
           assert.match(lines.join('\n'), /↑Input ↓Output RCache/);
