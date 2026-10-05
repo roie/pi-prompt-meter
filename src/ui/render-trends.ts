@@ -131,6 +131,7 @@ export function renderTrendSections(options: {
   buckets: TrendSummaryBucket[];
   width: number;
   theme?: MeterThemeLike;
+  compact?: boolean;
 }): TrendRenderSections {
   const rows: string[] = [];
   const width = Math.max(1, Math.floor(options.width));
@@ -168,11 +169,12 @@ export function renderTrendSections(options: {
     return { headers: lines, rows };
   }
 
-  if (width < 86) {
+  if (width < 86 || options.compact) {
     const activity = scaleTrendActivity(options.buckets, 20);
     const sectionWidth = Math.min(width, 72);
     lines.push(themeFg(options.theme, 'accent', themeBold(options.theme, `By ${grouping}`)));
     lines.push(themeFg(options.theme, 'dim', '─'.repeat(sectionWidth)));
+    lines.push(themeFg(options.theme, 'dim', truncateToWidth('Time · ↑Input ↓Output RCache · Cost · Activity', width, '…')));
     for (const { bucket, index } of activeRows) {
       rows.push(
         compactBucketLine(

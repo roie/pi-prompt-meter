@@ -299,8 +299,31 @@ export class MeterView implements Component {
   render(width: number): string[] {
     const indent = ' '.repeat(Math.min(2, Math.max(0, Math.floor(width) - 1)));
     const contentWidth = Math.max(1, this.contentWidth(width) - indent.length);
-    const footer = this.footer(contentWidth);
-    const bodyLimit = this.availableBodyLines(footer.length);
+    let header = this.header(contentWidth);
+    let footer = this.footer(contentWidth);
+    const terminalRows = this.tui.terminal?.rows;
+    const frameLimit = terminalRows ? Math.max(0, terminalRows - 3) : undefined;
+    let sections: TrendRenderSections | undefined;
+    let bodyLimit = this.availableBodyLines(footer.length);
+    if (this.mode === 'trends') {
+      const options = { range: this.range, buckets: this.buckets, width: contentWidth, theme: this.theme };
+      sections = renderTrendSections(options);
+      const minimumRows = Math.min(2, sections.rows.length);
+      if (frameLimit !== undefined) {
+        bodyLimit = Math.max(0, frameLimit - header.length - footer.length);
+        if (sections.headers.length + minimumRows > bodyLimit) {
+          // Remove spacing as a whole before sacrificing table structure or controls.
+          header = header.filter(Boolean);
+          footer = footer.filter(Boolean);
+          sections.headers = sections.headers.filter(Boolean);
+          bodyLimit = Math.max(0, frameLimit - header.length - footer.length);
+          if (sections.headers.length + minimumRows > bodyLimit) {
+            sections = renderTrendSections({ ...options, compact: true });
+            sections.headers = sections.headers.filter(Boolean);
+          }
+        }
+      }
+    }
     const body = this.mode === 'history'
       ? this.historyViewport(
           renderHistory({
@@ -313,16 +336,15 @@ export class MeterView implements Component {
           bodyLimit,
         )
       : this.trendsViewport(
-          renderTrendSections({ range: this.range, buckets: this.buckets, width: contentWidth, theme: this.theme }),
+          sections!,
           bodyLimit,
         );
 
-    const lines = [...this.header(contentWidth), ...body];
-    const terminalRows = this.tui.terminal?.rows;
+    const lines = [...header, ...body];
     const safeRemaining = terminalRows
       ? Math.max(0, terminalRows - 3 - lines.length - footer.length)
       : 1;
-    const padding = Math.max(1, Math.min(3, safeRemaining));
+    const padding = Math.max(this.mode === 'trends' ? 0 : 1, Math.min(3, safeRemaining));
     for (let i = 0; i < padding; i++) lines.push('');
     return [...lines, ...footer].map(line => line ? indent + truncateToWidth(line, contentWidth, '…') : line);
   }

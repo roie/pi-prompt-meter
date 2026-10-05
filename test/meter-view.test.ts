@@ -316,6 +316,44 @@ test('constrained Trends retain layout headers and count only omitted date bucke
   }
 });
 
+for (const width of [108, 72]) {
+  for (const height of [14, 16, 24]) {
+    for (const warningCount of [0, 1]) {
+      test(`Trends fits width ${width} at height ${height} with ${warningCount} warnings, labeled latest activity and controls`, async () => {
+        const catalog = Object.assign(new FakeCatalog(), {
+          warnings: Array.from({ length: warningCount }, () => ({ sessionPath: '/unreadable', message: 'unreadable' })),
+        });
+        catalog.byMonth.set('2026-09', Array.from({ length: 30 }, (_, i) =>
+          summary(`/day${i}`, new Date(2026, 8, i + 1).getTime())));
+        const tui = new FakeTui();
+        tui.terminal.rows = height;
+        const view = await MeterView.create(tui as any, {}, catalog, () => {}, { now: new Date(sep) });
+        view.handleInput('\t');
+        await view.whenIdle();
+        const lines = view.render(width);
+        assert.ok(lines.length <= height - 3, `${lines.length} lines exceeds ${height - 3} component budget`);
+        assert.ok(lines.every(line => visibleWidth(line) <= width));
+        const dates = lines.filter(line => /^\s+Sep \d+/.test(line));
+        assert.match(dates.at(-1)!, /Sep 30/);
+        const omitted = Number(lines.find(line => /earlier rows?/.test(line))?.match(/… (\d+)/)?.[1]);
+        assert.equal(omitted + dates.length, 30);
+        for (const metric of ['Time', 'Input', 'Output', 'Cache', 'Cost', 'Activity']) {
+          assert.ok(lines.some(line => line.includes(metric)), `missing ${metric} label`);
+        }
+        assert.match(lines.at(-1)!, /←→ Range · Tab History · Esc Close/);
+        assert.match(lines.join('\n'), /Range:.*30d/);
+        if (warningCount) assert.match(lines.join('\n'), /1 unreadable session skipped/);
+        if (width === 108 && !warningCount) {
+          assert.ok(lines.some(line => /Date\s+Time\s+Input\s+Output\s+Cache\s+Cost\s+Activity/.test(line)));
+        }
+        if (width === 72 || (height === 14 && warningCount)) {
+          assert.match(lines.join('\n'), /↑Input ↓Output RCache/);
+        }
+      });
+    }
+  }
+}
+
 test('busy History keeps the selected nested prompt visible within terminal-height viewport', async () => {
   const busy = Array.from({ length: 20 }, (_, i) => summary(`/s${i}`, sep - i * 60_000));
   const catalog: any = new FakeCatalog();
