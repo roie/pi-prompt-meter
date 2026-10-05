@@ -99,6 +99,70 @@ test('month paging loads that month prompts and resets selection to its first pr
   assert.deepEqual(state.selected, { kind: 'prompt', sessionPath: '/aug', rowIndex: 0, userEntryId: 'u' });
 });
 
+test('History ignores forward paging at the current month without clearing selection or loading', async () => {
+  const catalog = new FakeCatalog();
+  const loads: string[] = [];
+  const original = catalog.sessionsForMonth.bind(catalog);
+  catalog.sessionsForMonth = async key => { loads.push(key); return original(key); };
+  const tui = new FakeTui();
+  const view = await MeterView.create(tui as any, {}, catalog, () => {}, {
+    currentSessionPath: '/current', now: new Date(2026, 8, 30, 12),
+  });
+  view.handleInput('\u001b[B');
+  const before = view.snapshot();
+  const renderRequests = tui.requests;
+  for (let i = 0; i < 3; i++) view.handleInput('\u001b[C');
+  await view.whenIdle();
+  assert.deepEqual(view.snapshot(), before);
+  assert.deepEqual(loads, ['2026-09']);
+  assert.equal(tui.requests, renderRequests);
+  view.handleInput('\u001b[D');
+  await view.whenIdle();
+  view.handleInput('\u001b[C');
+  await view.whenIdle();
+  assert.equal(view.snapshot().month, '2026-09');
+  assert.deepEqual(loads, ['2026-09', '2026-08', '2026-09']);
+});
+
+test('History permits an empty current month after older activity, including across a year boundary', async () => {
+  const catalog = new FakeCatalog();
+  catalog.initialMonth = async () => '2026-12';
+  catalog.byMonth.clear();
+  catalog.byMonth.set('2026-12', [summary('/dec', new Date(2026, 11, 31).getTime())]);
+  const dimmed: string[] = [];
+  const theme = { fg: (role: string, text: string) => {
+    if (role === 'dim') dimmed.push(text);
+    return text;
+  } };
+  const view = await MeterView.create(new FakeTui() as any, theme, catalog, () => {}, {
+    now: new Date(2027, 0, 1, 0, 30),
+  });
+  view.render(108);
+  assert.equal(dimmed.includes('›'), false);
+  view.handleInput('\u001b[C');
+  await view.whenIdle();
+  assert.equal(view.snapshot().month, '2027-01');
+  const lines = view.render(108);
+  assert.match(lines.join('\n'), /‹ January 2027 ›/);
+  assert.match(lines.join('\n'), /No history/);
+  assert.equal(dimmed.includes('›'), true);
+  view.handleInput('\u001b[C');
+  await view.whenIdle();
+  assert.equal(view.snapshot().month, '2027-01');
+  view.handleInput('\u001b[D');
+  await view.whenIdle();
+  assert.equal(view.snapshot().month, '2026-12');
+});
+
+test('History clamps a future initial history month to the current local month', async () => {
+  const catalog = new FakeCatalog();
+  catalog.initialMonth = async () => '2026-10';
+  const view = await MeterView.create(new FakeTui() as any, {}, catalog, () => {}, {
+    now: new Date(2026, 8, 30, 23, 30),
+  });
+  assert.equal(view.snapshot().month, '2026-09');
+});
+
 test('overlapping month loads cannot restore stale sessions or activate stale selection', async () => {
   const catalog = new FakeCatalog();
   const july = summary('/july', new Date(2026, 6, 10).getTime());
@@ -256,7 +320,9 @@ test('tab switches History and Trends; Trends changes range only; escape closes'
 
 test('empty month renders No history and has no prompt selection', async () => {
   const { view } = await makeView();
-  view.handleInput('\u001b[C');
+  view.handleInput('\u001b[D');
+  await view.whenIdle();
+  view.handleInput('\u001b[D');
   await view.whenIdle();
   assert.match(view.render(70).join('\n'), /No history/);
   assert.equal(view.snapshot().selected, undefined);

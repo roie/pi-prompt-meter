@@ -41,6 +41,23 @@ test('history renders session headings with prompts permanently nested below', (
   assert.equal(lines.some((line) => /[▾▸]/.test(line)), false);
 });
 
+for (const width of [108, 72, 42]) {
+  test(`History dims only the disabled forward chevron without changing pager layout at width ${width}`, () => {
+    const theme = {
+      fg: (role: string, text: string) => role === 'dim' ? `\u001b[2m${text}\u001b[22m` : text,
+      bold: (text: string) => `\u001b[1m${text}\u001b[22m`,
+    };
+    const options = { month: '2026-10', sessions: [], width, theme };
+    const enabled = renderHistory(options);
+    const disabled = renderHistory({ ...options, canGoForward: false });
+    assert.ok(disabled[0]!.includes('\u001b[1m‹ October 2026\u001b[22m \u001b[2m›\u001b[22m'));
+    assert.ok(enabled[0]!.includes('\u001b[1m›\u001b[22m'));
+    const stripAnsi = (line: string) => line.replace(/\u001b\[[0-9;]*m/g, '');
+    assert.deepEqual(disabled.map(stripAnsi), enabled.map(stripAnsi));
+    assert.ok(disabled.every(line => visibleWidth(line) <= width));
+  });
+}
+
 test('cross-date session header uses middot and arrow with explicit AM PM and no comma', () => {
   const from = new Date(2026, 8, 30, 22, 14).getTime();
   const to = new Date(2026, 9, 2, 8, 5).getTime();

@@ -68,6 +68,7 @@ export class MeterView implements Component {
   private readonly done: (result: MeterViewResult) => void;
   private readonly currentSessionPath?: string;
   private readonly now: Date;
+  private readonly currentMonth: string;
 
   private constructor(tui: TUI, theme: MeterThemeLike, catalog: CatalogLike, done: (result: MeterViewResult) => void, options: MeterViewOptions) {
     this.tui = tui;
@@ -76,7 +77,8 @@ export class MeterView implements Component {
     this.done = done;
     this.currentSessionPath = options.currentSessionPath;
     this.now = options.now ?? new Date();
-    this.month = monthKeyFromMs(this.now.getTime());
+    this.currentMonth = monthKeyFromMs(this.now.getTime());
+    this.month = this.currentMonth;
   }
 
   static async create(
@@ -88,7 +90,7 @@ export class MeterView implements Component {
   ): Promise<MeterView> {
     const view = new MeterView(tui, theme, catalog as CatalogLike, done, options);
     const initial = await view.catalog.initialMonth(view.now);
-    if (initial) view.month = initial;
+    if (initial && initial <= view.currentMonth) view.month = initial;
     await view.loadMonth(false);
     return view;
   }
@@ -134,7 +136,9 @@ export class MeterView implements Component {
   }
 
   private changeMonth(delta: number): void {
-    this.month = this.catalog.shiftMonth(this.month, delta);
+    const month = this.catalog.shiftMonth(this.month, delta);
+    if (month > this.currentMonth) return;
+    this.month = month;
     this.setPending(this.loadMonth(false));
   }
 
@@ -328,6 +332,7 @@ export class MeterView implements Component {
       ? this.historyViewport(
           renderHistory({
             month: this.month,
+            canGoForward: this.month < this.currentMonth,
             sessions: this.sessions,
             selected: this.selected,
             width: contentWidth,

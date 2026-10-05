@@ -52,6 +52,7 @@ function center(text: string, width: number): string {
 
 export interface RenderHistoryOptions {
   month: string;
+  canGoForward?: boolean;
   sessions: SessionHistorySummary[];
   selected?: HistorySelection;
   width: number;
@@ -177,7 +178,10 @@ function sessionTotal(summary: SessionHistorySummary): string {
 
 export function renderHistory(options: RenderHistoryOptions): string[] {
   const width = Math.max(1, Math.floor(options.width));
-  const pager = themeBold(options.theme, `‹ ${monthLabel(options.month)} ›`);
+  const forward = options.canGoForward === false
+    ? themeFg(options.theme, 'dim', '›')
+    : themeBold(options.theme, '›');
+  const pager = `${themeBold(options.theme, `‹ ${monthLabel(options.month)}`)} ${forward}`;
   const lines: string[] = [fit(center(pager, width), width), ''];
 
   if (options.sessions.length === 0) {
