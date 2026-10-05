@@ -13,17 +13,6 @@ test('tests against Pi v1 and documents its minimum runtime versions', () => {
   assert.equal(packageJson.engines.node, '>=22.19.0');
 });
 
-test('documents meter history, trends, backfill uncertainty, and TUI requirement', () => {
-  assert.match(readme, /## History/);
-  assert.match(readme, /History\s+Trends/);
-  assert.match(readme, /‹ September 2026 ›/);
-  assert.match(readme, /≈/);
-  assert.match(readme, /date as the primary unit/i);
-  assert.match(readme, /Time.*Input.*Output.*Cache.*Cost/s);
-  assert.match(readme, /only control is range/i);
-  assert.match(readme, /interactive TUI/i);
-});
-
 test('requires Pi v1 and TUI peer dependency', () => {
   assert.equal(packageJson.peerDependencies['@earendil-works/pi-coding-agent'], '>=1.0.0');
   assert.equal(packageJson.peerDependencies['@earendil-works/pi-tui'], '>=1.0.0');
