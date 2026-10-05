@@ -270,7 +270,7 @@ export class MeterView implements Component {
     if (!terminalRows) return undefined;
     const headerLines = 4;
     const piChromeReserve = 3;
-    return Math.max(4, terminalRows - headerLines - footerLines - piChromeReserve);
+    return Math.max(3, terminalRows - headerLines - footerLines - piChromeReserve);
   }
 
   private historyViewport(lines: string[], maxLines: number | undefined): string[] {
@@ -349,7 +349,7 @@ export class MeterView implements Component {
     const safeRemaining = terminalRows
       ? Math.max(0, terminalRows - 3 - lines.length - footer.length)
       : 1;
-    const padding = Math.max(this.mode === 'trends' ? 0 : 1, Math.min(3, safeRemaining));
+    const padding = Math.min(3, safeRemaining);
     for (let i = 0; i < padding; i++) lines.push('');
     return [...lines, ...footer].map(line => line ? indent + truncateToWidth(line, contentWidth, '…') : line);
   }

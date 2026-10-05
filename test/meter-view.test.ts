@@ -446,10 +446,18 @@ test('busy History keeps the selected nested prompt visible within terminal-heig
   );
 
   for (let i = 0; i < 20; i++) view.handleInput('\u001b[B');
-  const lines = view.render(80);
-  assert.ok(lines.length <= 14);
-  assert.match(lines.join('\n'), /› Prompt/);
-  assert.equal(lines.some((line) => /[▾▸]/.test(line)), false);
+  for (const height of [14, 16, 24]) {
+    for (const warnings of [[], [{ sessionPath: '/unreadable', message: 'unreadable' }]]) {
+      catalog.warnings = warnings;
+      tui.terminal.rows = height;
+      const lines = view.render(80);
+      assert.ok(lines.length <= height - 3, `${lines.length} lines exceeds ${height - 3} component budget`);
+      assert.match(lines.join('\n'), /› Prompt/);
+      assert.match(lines.at(-1)!, /↑↓ Navigate · ←→ Month · Enter Jump · Tab Trends · Esc Close/);
+      if (warnings.length) assert.match(lines.join('\n'), /1 unreadable session skipped/);
+      assert.equal(lines.some((line) => /[▾▸]/.test(line)), false);
+    }
+  }
 });
 
 test('History and Trends use context-style inset notes and individually styled shortcuts', async () => {
