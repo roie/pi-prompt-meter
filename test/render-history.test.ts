@@ -36,7 +36,7 @@ test('history renders session headings with prompts permanently nested below', (
   assert.equal(lines[3]?.trimEnd(), '    › Fix the search picker and make it reliable');
   assert.equal(
     lines[4],
-    '        10:14 PM–10:16 PM · 02:18 · ↑18k ↓1.2k R240k W4.0k · $0.006',
+    '        10:14 PM–10:16 PM · 02:18 · ↑18k ↓1.2k R240k W4.0k · ↻— TC— Cmp— · $0.006',
   );
   assert.equal(lines.some((line) => /[▾▸]/.test(line)), false);
 });
@@ -73,7 +73,7 @@ test('prompt items keep nested identity and degrade metadata before prompt text'
   const widePromptIndex = wideLines.findIndex((line) => line.includes('Fix the'));
   assert.equal(
     wideLines[widePromptIndex + 1],
-    '        10:14 PM–10:16 PM · 02:18 · ↑18k ↓1.2k R240k W4.0k · $0.006',
+    '        10:14 PM–10:16 PM · 02:18 · ↑18k ↓1.2k R240k W4.0k · ↻— TC— Cmp— · $0.006',
   );
 
   const narrowLines = renderHistory({
@@ -134,5 +134,20 @@ test('history renders unknown legacy metrics as dashes in session and prompt usa
   }).join('\n');
 
   assert.match(text, /^Sep 30 .* · 22:48 · ↑— ↓— R— W— · \$—/m);
-  assert.match(text, /↑— ↓— R— W— · \$—/);
+  assert.match(text, /↑— ↓— R— W— · ↻— TC— Cmp— · \$—/);
 });
+
+for (const width of [108, 72, 58, 42]) {
+  test(`History shows known, zero and missing counters at width ${width}`, () => {
+    for (const [counts, expected] of [
+      [{ turns: 3, toolCalls: 7, compactions: 1 }, '↻3 TC7 Cmp1'],
+      [{ turns: 0, toolCalls: 0, compactions: 0 }, '↻0 TC0 Cmp0'],
+      [{ turns: 3, compactions: 0 }, '↻3 TC— Cmp0'],
+      [{}, '↻— TC— Cmp—'],
+    ] as const) {
+      const lines = renderHistory({ month: '2026-09', width, sessions: [{ ...summary, rows: [{ ...row, ...counts }] }] });
+      assert.ok(lines[4]!.includes(expected), lines[4]);
+      assert.ok(lines.every(line => visibleWidth(line) <= width));
+    }
+  });
+}

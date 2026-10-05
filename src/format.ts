@@ -50,6 +50,12 @@ export function formatActivity(activity: AgentActivityCounts): string {
   ].join(' ');
 }
 
+export function formatOptionalActivity(activity: Partial<AgentActivityCounts>): string {
+  const count = (value: number | undefined): string =>
+    value !== undefined && Number.isSafeInteger(value) && value >= 0 ? String(value) : '—';
+  return `↻${count(activity.turns)} TC${count(activity.toolCalls)} Cmp${count(activity.compactions)}`;
+}
+
 export function formatMeter(
   label: MeterLabel,
   elapsedMs: number,

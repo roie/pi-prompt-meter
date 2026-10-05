@@ -193,6 +193,9 @@ export function addRowsToTrendDataset(dataset: TrendDataset, rows: Iterable<Prom
         endedAt: dayStart,
         durationMs: undefined,
         durationApproximate: false,
+        turns: 0,
+        toolCalls: 0,
+        compactions: 0,
         input: 0,
         output: 0,
         cacheRead: 0,
@@ -204,6 +207,7 @@ export function addRowsToTrendDataset(dataset: TrendDataset, rows: Iterable<Prom
       };
       dataset.set(key, point);
     }
+    addActivityCounts(point, row);
     if (row.durationMs !== undefined) {
       point.durationMs = (point.durationMs ?? 0) + row.durationMs;
       if (row.durationApproximate) point.durationApproximate = true;
@@ -256,6 +260,9 @@ export interface TrendSummaryBucket {
   cacheKnown: boolean;
   cost: number;
   costKnown: boolean;
+  turns?: number;
+  toolCalls?: number;
+  compactions?: number;
 }
 
 function emptyTrendSummaryBucket(key: string, startedAt: number): TrendSummaryBucket {
@@ -274,12 +281,29 @@ function emptyTrendSummaryBucket(key: string, startedAt: number): TrendSummaryBu
     cacheKnown: false,
     cost: 0,
     costKnown: false,
+    turns: 0,
+    toolCalls: 0,
+    compactions: 0,
   };
+}
+
+function addActivityCounts(
+  target: { turns?: number; toolCalls?: number; compactions?: number },
+  row: PromptHistoryRow,
+): void {
+  for (const field of ['turns', 'toolCalls', 'compactions'] as const) {
+    const value = row[field];
+    // One missing contribution makes the total unknown, including across grouped days.
+    target[field] = target[field] !== undefined && value !== undefined && Number.isSafeInteger(value) && value >= 0
+      ? target[field]! + value
+      : undefined;
+  }
 }
 
 function addSummaryContribution(bucket: TrendSummaryBucket | undefined, row: PromptHistoryRow): void {
   if (!bucket) return;
   bucket.hasActivity = true;
+  addActivityCounts(bucket, row);
 
   if (row.durationMs !== undefined && Number.isFinite(row.durationMs) && row.durationMs >= 0) {
     bucket.time += row.durationMs;

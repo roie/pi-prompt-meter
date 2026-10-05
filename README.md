@@ -53,9 +53,9 @@ History   Trends
 ‹ September 2026 ›
 ```
 
-History groups prompts by session. Left/right changes the month, up/down selects a prompt, and Enter jumps to its session-tree location. Older sessions show `≈` for approximate durations.
+History shows the same prompt metrics as the transcript, grouped by session. Left/right changes the month, up/down selects a prompt, and Enter jumps to its session-tree location. Older sessions show `≈` for approximate durations and `—` for missing counts.
 
-Trends groups time, tokens, cache reads, and cost by date, with activity bars based on elapsed time. Left/right changes the range: `7d`/`30d` for days, `3mo`/`6mo` for weeks, and `1y`/`All` for months. Tab switches views, and Esc closes `/meter`.
+Trends totals time, tokens, cache reads, counters, and cost by date, with activity bars based on elapsed time. A counter total shows `—` if any prompt lacks that count. Left/right changes the range: `7d`/`30d` for days, `3mo`/`6mo` for weeks, and `1y`/`All` for months. Tab switches views, and Esc closes `/meter`.
 
 ## Requirements
 

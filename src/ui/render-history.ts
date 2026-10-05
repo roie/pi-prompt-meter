@@ -1,5 +1,5 @@
 import { truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
-import { formatCost, formatDuration, formatTokens } from '../format.ts';
+import { formatCost, formatDuration, formatOptionalActivity, formatTokens } from '../format.ts';
 import type { PromptHistoryRow, SessionHistorySummary } from '../history/types.ts';
 import { formatCompactTime, formatDate, formatTime, formatTimeRange, sameLocalDate } from './time-range.ts';
 
@@ -125,16 +125,18 @@ function promptMetadata(row: PromptHistoryRow, width: number): string {
     ? (row.cacheWrite > 0 ? `W${formatTokens(row.cacheWrite)}` : undefined)
     : 'W—';
   const cost = metricCost(row);
+  const activity = formatOptionalActivity(row);
 
   const usageFull = [input, output, cache, write].filter((part): part is string => Boolean(part)).join(' ');
   const usageNoWrite = [input, output, cache].join(' ');
   const usageCore = [input, output].join(' ');
   const variants = [
-    `${range} · ${duration} · ${usageFull} · ${cost}`,
-    `${range} · ${duration} · ${usageNoWrite} · ${cost}`,
-    `${range} · ${duration} · ${usageCore} · ${cost}`,
-    `${range} · ${duration} · ${cost}`,
-    `${compactRange} · ${duration} · ${cost}`,
+    `${range} · ${duration} · ${usageFull} · ${activity} · ${cost}`,
+    `${range} · ${duration} · ${usageNoWrite} · ${activity} · ${cost}`,
+    `${compactRange} · ${duration} · ${usageCore} · ${activity} · ${cost}`,
+    `${compactRange} · ${duration} · ${activity} · ${cost}`,
+    `${duration} · ${activity} · ${cost}`,
+    `${duration} · ${activity}`,
     `${compactRange} · ${duration}`,
   ];
 

@@ -56,11 +56,11 @@ test('trends is date-first and shows all metrics together with Time-based activi
 
   assert.match(lines[0] ?? '', /Range:\s+7d\s+30d\s+3mo\s+6mo\s+1y\s+All/);
   assert.equal(lines.some((line) => line.includes('Metric:')), false);
-  assert.equal(lines[2], 'By Day');
+  assert.match(lines[2]!, /^By Day · ↻ Turns · TC Tool calls · Cmp Compactions$/);
   assert.match(lines[3] ?? '', /^─+$/);
-  assert.match(lines[4] ?? '', /Date\s+Time\s+Input\s+Output\s+Cache\s+Cost\s+Activity/);
+  assert.match(lines[4] ?? '', /Date\s+Time\s+Input\s+Output\s+Cache\s+↻ \/ TC \/ Cmp\s+Cost\s+Activity/);
   assert.match(lines[5] ?? '', /^─+$/);
-  assert.match(lines.join('\n'), /Sep 28\s+≈5:02:24\s+↑1\.9M\s+↓250k\s+R116M\s+\$29\.525\s+█+/);
+  assert.match(lines.join('\n'), /Sep 28\s+≈5:02:24\s+↑1\.9M\s+↓250k\s+R116M\s+↻— TC— Cmp—\s+\$29\.525\s+█+/);
   assert.equal(lines.every((line) => visibleWidth(line) <= 108), true);
 });
 
@@ -164,7 +164,7 @@ test('table bars scale directly to the usable column at constrained widths', () 
   const buckets = [5_000, 10_000].map((time, i) => bucket(new Date(2026, 8, 29 + i).getTime(), {
     hasActivity: true, timeKnown: true, time,
   }));
-  for (const [width, expected] of [[86, [7, 14]], [90, [9, 18]]] as const) {
+  for (const [width, expected] of [[86, [6, 11]], [90, [8, 15]]] as const) {
     const bars = renderTrends({ range: '7d', width, buckets })
       .filter(line => line.startsWith('Sep '))
       .map(line => (line.match(/█/g) ?? []).length);
@@ -188,6 +188,31 @@ test('narrow trends preserve the live-meter separator grammar', () => {
   });
   const lines = renderTrends({ range: '7d', buckets: [row], width: 72 });
   const data = lines.find((line) => line.startsWith('Sep 28')) ?? '';
-  assert.match(data, /Sep 28 · 01:00 · ↑1\.2k ↓300 R5\.0k · \$0\.123 · █+/);
+  assert.match(data, /Sep 28 · 01:00 · ↑1\.2k ↓300 R5\.0k · ↻— TC— Cmp— · \$0\.123 · █+/);
   assert.equal(lines.every((line) => visibleWidth(line) <= 72), true);
 });
+
+for (const width of [70, 106]) {
+  test(`long-running Trends keep counter values and cost visible at width ${width}`, () => {
+    const row = bucket(new Date(2026, 8, 30).getTime(), {
+      hasActivity: true, time: 18_944_000, timeKnown: true,
+      input: 1_900_000, inputKnown: true, output: 250_000, outputKnown: true,
+      cache: 116_000_000, cacheKnown: true, cost: 29.525, costKnown: true,
+    });
+    for (const [counts, expected] of [
+      [{ turns: 150, toolCalls: 270, compactions: 2 }, '↻150 TC270 Cmp2'],
+      [{ turns: 0, toolCalls: 0, compactions: 0 }, '↻0 TC0 Cmp0'],
+      [{ turns: 150, compactions: 0 }, '↻150 TC— Cmp0'],
+      [{}, '↻— TC— Cmp—'],
+    ] as const) {
+      const lines = renderTrends({ range: '30d', width, buckets: [{ ...row, ...counts }] });
+      const data = lines.find(line => line.startsWith('Sep 30'))!;
+      assert.ok(data.includes(expected), data);
+      assert.match(data, /5:15:44/);
+      assert.match(data, /\$29\.525/);
+      assert.match(data, /↑1\.9M\s+↓250k\s+R116M/);
+      assert.match(data, /█/);
+      assert.ok(lines.every(line => visibleWidth(line) <= width));
+    }
+  });
+}

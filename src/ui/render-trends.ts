@@ -1,5 +1,5 @@
 import { truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
-import { formatCost, formatDuration, formatTokens } from '../format.ts';
+import { formatCost, formatDuration, formatOptionalActivity, formatTokens } from '../format.ts';
 import {
   scaleTrendActivity,
   trendGroupingLabel,
@@ -96,6 +96,15 @@ function padLeft(text: string, width: number): string {
   return ' '.repeat(Math.max(0, width - visibleWidth(clipped))) + clipped;
 }
 
+function compactBucketContent(bucket: TrendSummaryBucket, label: string): string {
+  const usage = [
+    tokenValue(bucket, 'input', 'inputKnown', '↑'),
+    tokenValue(bucket, 'output', 'outputKnown', '↓'),
+    tokenValue(bucket, 'cache', 'cacheKnown', 'R'),
+  ].join(' ');
+  return `${label} · ${formatTrendTime(bucket)} · ${usage} · ${formatOptionalActivity(bucket)} · ${costValue(bucket)}`;
+}
+
 function compactBucketLine(
   bucket: TrendSummaryBucket,
   label: string,
@@ -103,17 +112,8 @@ function compactBucketLine(
   width: number,
   theme?: MeterThemeLike,
 ): string {
-  const usage = [
-    tokenValue(bucket, 'input', 'inputKnown', '↑'),
-    tokenValue(bucket, 'output', 'outputKnown', '↓'),
-    tokenValue(bucket, 'cache', 'cacheKnown', 'R'),
-  ].join(' ');
   const bar = barLength > 0 ? themeFg(theme, 'accent', '█'.repeat(barLength)) : themeFg(theme, 'muted', '·');
-  return truncateToWidth(
-    `${label} · ${formatTrendTime(bucket)} · ${usage} · ${costValue(bucket)} · ${bar}`,
-    width,
-    '…',
-  );
+  return truncateToWidth(`${compactBucketContent(bucket, label)} · ${bar}`, width, '…');
 }
 
 export interface TrendRenderSections {
@@ -169,10 +169,22 @@ export function renderTrendSections(options: {
     return { headers: lines, rows };
   }
 
-  if (width < 86 || options.compact) {
-    const activity = scaleTrendActivity(options.buckets, 20);
+  const labels = activeRows.map(({ bucket }) => bucketLabel(bucket, options.range));
+  const dateWidth = Math.min(20, Math.max(12, ...labels.map(visibleWidth)));
+  const timeWidth = 11;
+  const inputWidth = 8;
+  const outputWidth = 8;
+  const cacheWidth = 8;
+  const costWidth = 9;
+  const countWidth = Math.max(12, ...activeRows.map(({ bucket }) => visibleWidth(formatOptionalActivity(bucket))));
+  const fixedWidth = dateWidth + timeWidth + inputWidth + outputWidth + cacheWidth + countWidth + costWidth + 7;
+  const groupingTitle = `By ${grouping} · ↻ Turns · TC Tool calls · Cmp Compactions`;
+
+  if (width < 86 || width < fixedWidth + 4 || options.compact) {
+    const longest = Math.max(...activeRows.map(({ bucket }, i) => visibleWidth(compactBucketContent(bucket, labels[i]!))));
+    const activity = scaleTrendActivity(options.buckets, Math.max(1, Math.min(20, width - longest - 3)));
     const sectionWidth = Math.min(width, 72);
-    lines.push(themeFg(options.theme, 'accent', themeBold(options.theme, `By ${grouping}`)));
+    lines.push(themeFg(options.theme, 'accent', themeBold(options.theme, truncateToWidth(groupingTitle, width, '…'))));
     lines.push(themeFg(options.theme, 'dim', '─'.repeat(sectionWidth)));
     lines.push(themeFg(options.theme, 'dim', truncateToWidth('Time · ↑Input ↓Output RCache · Cost · Activity', width, '…')));
     for (const { bucket, index } of activeRows) {
@@ -189,15 +201,6 @@ export function renderTrendSections(options: {
     return { headers: lines, rows };
   }
 
-  const labels = activeRows.map(({ bucket }) => bucketLabel(bucket, options.range));
-  const dateWidth = Math.min(20, Math.max(12, ...labels.map(visibleWidth)));
-  const timeWidth = 11;
-  const inputWidth = 9;
-  const outputWidth = 9;
-  const cacheWidth = 9;
-  const costWidth = 10;
-  const fixedWidth =
-    dateWidth + timeWidth + inputWidth + outputWidth + cacheWidth + costWidth + (6 * 2);
   const activityWidth = Math.min(20, Math.max(4, width - fixedWidth));
   const activity = scaleTrendActivity(options.buckets, activityWidth);
 
@@ -207,11 +210,12 @@ export function renderTrendSections(options: {
     padLeft('Input', inputWidth),
     padLeft('Output', outputWidth),
     padLeft('Cache', cacheWidth),
+    padRight('↻ / TC / Cmp', countWidth),
     padLeft('Cost', costWidth),
     padRight('Activity', activityWidth),
-  ].join('  ');
+  ].join(' ');
   const tableWidth = Math.min(width, visibleWidth(header));
-  lines.push(themeFg(options.theme, 'accent', themeBold(options.theme, `By ${grouping}`)));
+  lines.push(themeFg(options.theme, 'accent', themeBold(options.theme, groupingTitle)));
   lines.push(themeFg(options.theme, 'dim', '─'.repeat(tableWidth)));
   lines.push(themeFg(options.theme, 'dim', truncateToWidth(header, width, '')));
   lines.push(themeFg(options.theme, 'dim', '─'.repeat(tableWidth)));
@@ -228,9 +232,10 @@ export function renderTrendSections(options: {
       padLeft(tokenValue(bucket, 'input', 'inputKnown', '↑'), inputWidth),
       padLeft(tokenValue(bucket, 'output', 'outputKnown', '↓'), outputWidth),
       padLeft(tokenValue(bucket, 'cache', 'cacheKnown', 'R'), cacheWidth),
+      padRight(formatOptionalActivity(bucket), countWidth),
       padLeft(costValue(bucket), costWidth),
       bar,
-    ].join('  ');
+    ].join(' ');
     rows.push(truncateToWidth(line, width, '…'));
   }
 

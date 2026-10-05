@@ -207,3 +207,31 @@ test('summary dataset aggregation stays bounded and range grouping stays automat
   assert.equal(trendGroupingLabel('1y'), 'Month');
   assert.equal(scaleTrendActivity(buckets, 10).at(-1), 10);
 });
+
+for (const range of ['7d', '30d', '3mo', '6mo', '1y', 'all'] as const) {
+  test(`counter totals preserve missing values in direct and streaming ${range} trends`, () => {
+    const day = new Date(2026, 8, 29, 10).getTime();
+    for (const rows of [
+      [row(day, { turns: 3, toolCalls: 7, compactions: 1 }), row(day + 86_400_000, { turns: 2, toolCalls: 4, compactions: 0 })],
+      [row(day, { turns: 3, toolCalls: 7, compactions: 1 }), row(day + 1_000, { turns: 2, compactions: 0 })],
+      [row(day), row(day + 1_000, { turns: 3, toolCalls: 7, compactions: 1 })],
+      [row(day, { turns: 0, toolCalls: 0, compactions: 0 })],
+    ]) {
+      const dataset = createTrendDataset();
+      for (const r of rows) addRowsToTrendDataset(dataset, [r]);
+      const direct = aggregateTrendSummary(rows, range, now);
+      assert.deepEqual(aggregateTrendDatasetSummary(dataset, range, now), direct);
+      const active = direct.filter(b => b.hasActivity);
+      for (const b of active) {
+        const contributors = rows.filter(r => range === '7d' || range === '30d'
+          ? new Date(r.startedAt!).getDate() === new Date(b.startedAt).getDate()
+          : true);
+        for (const field of ['turns', 'toolCalls', 'compactions'] as const) {
+          const expected = contributors.every(r => r[field] !== undefined)
+            ? contributors.reduce((n, r) => n + r[field]!, 0) : undefined;
+          assert.equal(b[field], expected, field);
+        }
+      }
+    }
+  });
+}
