@@ -312,6 +312,44 @@ test('settlement maps completed, aborted, and error outcomes to final labels', a
   }
 });
 
+test('settlement cancellation overrides an earlier error or completed outcome', async () => {
+  for (const previousOutcome of ['error', 'completed'] as const) {
+    const { pi, clock, ctx } = setup();
+    await pi.emit('before_agent_start', { type: 'before_agent_start', prompt: 'cancel' }, ctx);
+    await pi.emit('message_end', {
+      type: 'message_end',
+      message: { ...assistant(1, use(12, 3, 30, 0, 0.012)), stopReason: previousOutcome === 'completed' ? 'stop' : previousOutcome },
+    }, ctx);
+    clock.advance(2_000);
+    await pi.emit('agent_settled', { type: 'agent_settled', aborted: true }, ctx);
+    await pi.emit('agent_settled', { type: 'agent_settled', aborted: true }, ctx);
+
+    assert.equal(pi.appended.length, 1);
+    assert.equal(pi.appended[0].outcome, 'canceled');
+    assert.equal(meterWidgetText(ctx), 'Canceled · 4:29–4:29 PM · 00:02 · ↑12 ↓3 R30 · ↻0 TC0 Cmp0 · $0.012');
+    assert.equal(clock.intervals.size, 0);
+
+    await pi.emit('before_agent_start', { type: 'before_agent_start', prompt: 'next' }, ctx);
+    await pi.emit('agent_before_settle', { type: 'agent_before_settle', outcome: 'completed' }, ctx);
+    await pi.emit('agent_settled', { type: 'agent_settled', aborted: false }, ctx);
+    assert.equal(pi.appended.length, 2);
+    assert.equal(pi.appended[1].outcome, 'completed');
+  }
+});
+
+test('non-aborted settlement preserves completed, error, and streaming-abort outcomes', async () => {
+  for (const [outcome, persisted] of [['completed', 'completed'], ['error', 'error'], ['aborted', 'canceled']] as const) {
+    const { pi, ctx } = setup();
+    await pi.emit('before_agent_start', { type: 'before_agent_start', prompt: outcome }, ctx);
+    await pi.emit('message_end', {
+      type: 'message_end',
+      message: { ...assistant(1), stopReason: outcome === 'completed' ? 'stop' : outcome },
+    }, ctx);
+    await pi.emit('agent_settled', { type: 'agent_settled', aborted: false }, ctx);
+    assert.equal(pi.appended[0].outcome, persisted);
+  }
+});
+
 test('the next prompt keeps the previous transcript result but has no final widget', async () => {
   const { pi, ctx } = setup();
   await pi.emit('before_agent_start', { type: 'before_agent_start', prompt: 'one' }, ctx);

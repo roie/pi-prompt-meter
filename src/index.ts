@@ -88,7 +88,7 @@ interface PromptMeterEventMap {
   ui_prompt_start: { type: 'ui_prompt_start' };
   ui_prompt_end: { type: 'ui_prompt_end' };
   agent_before_settle: { type: 'agent_before_settle'; outcome: PromptOutcome };
-  agent_settled: { type: 'agent_settled' };
+  agent_settled: { type: 'agent_settled'; aborted?: boolean };
 }
 
 export interface PromptMeterExtensionAPI {
@@ -432,8 +432,9 @@ export function registerPromptMeter(
     setOutcome(state, event.outcome);
   });
 
-  pi.on('agent_settled', (_event, ctx) => {
+  pi.on('agent_settled', (event, ctx) => {
     if (!state?.active) return;
+    if (event.aborted === true) setOutcome(state, 'aborted');
 
     const settledAt = runtime.now();
     resumePromptMeter(state, settledAt);
