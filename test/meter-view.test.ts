@@ -84,9 +84,9 @@ async function makeView() {
 test('History starts with prompts nested for the selected month and selects the current-session prompt', async () => {
   const { view } = await makeView();
   const state = view.snapshot();
-  assert.equal(state.mode, 'history');
+  assert.equal(state.tab, 'history');
   assert.equal(state.month, '2026-09');
-  assert.deepEqual(state.selected, { kind: 'prompt', sessionPath: '/current', rowIndex: 0, userEntryId: 'u' });
+  assert.deepEqual(state.selected, { sessionPath: '/current', rowIndex: 0, userEntryId: 'u' });
   assert.equal(state.sessions.every((session) => session.rows.length > 0), true);
 });
 
@@ -96,7 +96,7 @@ test('month paging loads that month prompts and resets selection to its first pr
   await view.whenIdle();
   const state = view.snapshot();
   assert.equal(state.month, '2026-08');
-  assert.deepEqual(state.selected, { kind: 'prompt', sessionPath: '/aug', rowIndex: 0, userEntryId: 'u' });
+  assert.deepEqual(state.selected, { sessionPath: '/aug', rowIndex: 0, userEntryId: 'u' });
 });
 
 test('History ignores forward paging at the current month without clearing selection or loading', async () => {
@@ -190,7 +190,7 @@ test('overlapping month loads cannot restore stale sessions or activate stale se
   assert.deepEqual(view.snapshot().sessions, [july]);
   assert.equal(view.snapshot().selected?.sessionPath, '/july');
   view.handleInput('\r');
-  assert.deepEqual(result, { kind: 'navigate', sessionPath: '/july', userEntryId: 'u' });
+  assert.deepEqual(result, { action: 'navigate', sessionPath: '/july', userEntryId: 'u' });
 });
 
 test('up/down navigate prompts only and Enter always jumps to the selected prompt', async () => {
@@ -198,7 +198,6 @@ test('up/down navigate prompts only and Enter always jumps to the selected promp
 
   view.handleInput('\u001b[B');
   assert.deepEqual(view.snapshot().selected, {
-    kind: 'prompt',
     sessionPath: '/other',
     rowIndex: 0,
     userEntryId: 'u',
@@ -206,7 +205,7 @@ test('up/down navigate prompts only and Enter always jumps to the selected promp
 
   view.handleInput('\r');
   assert.deepEqual(getResult(), {
-    kind: 'navigate',
+    action: 'navigate',
     sessionPath: '/other',
     userEntryId: 'u',
   });
@@ -269,7 +268,7 @@ test('exact and uncovered History rows traverse independently and jump to their 
     for (let step = 0; step < index; step++) jumpView.handleInput('\u001b[B');
     jumpView.handleInput('\r');
     assert.deepEqual(getResult(), {
-      kind: 'navigate', sessionPath: index === 3 ? '/other' : '/s', userEntryId: index === 3 ? 'u' : index === 2 ? 'u2' : 'u1',
+      action: 'navigate', sessionPath: index === 3 ? '/other' : '/s', userEntryId: index === 3 ? 'u' : index === 2 ? 'u2' : 'u1',
     });
   }
   assert.deepEqual(session, unchanged, 'selection and navigation leave accounting unchanged');
@@ -306,7 +305,7 @@ test('tab switches History and Trends; Trends changes range only; escape closes'
   const { view, getResult } = await makeView();
   view.handleInput('\t');
   await view.whenIdle();
-  assert.equal(view.snapshot().mode, 'trends');
+  assert.equal(view.snapshot().tab, 'trends');
   assert.equal(view.snapshot().range, '30d');
   assert.equal('metric' in view.snapshot(), false);
   view.handleInput('\u001b[C');
@@ -315,7 +314,7 @@ test('tab switches History and Trends; Trends changes range only; escape closes'
   assert.equal(view.snapshot().range, '30d');
   assert.match(view.render(108).at(-1) ?? '', /←→ Range · Tab History · Esc Close/);
   view.handleInput('\u001b');
-  assert.deepEqual(getResult(), { kind: 'close' });
+  assert.deepEqual(getResult(), { action: 'close' });
 });
 
 test('empty month renders No history and has no prompt selection', async () => {

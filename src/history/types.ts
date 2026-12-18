@@ -1,4 +1,4 @@
-export type BillingKind = 'subscription' | 'metered' | 'unknown';
+export type BillingMethod = 'subscription' | 'metered' | 'unknown';
 export type MeterHistoryOutcome = 'completed' | 'canceled' | 'error';
 
 export interface MeterHistoryRecordV1 {
@@ -18,7 +18,7 @@ export interface MeterHistoryRecordV1 {
   toolCalls?: number;
   compactions?: number;
   transcript?: boolean;
-  billing: BillingKind;
+  billing: BillingMethod;
   outcome: MeterHistoryOutcome;
 }
 
@@ -48,7 +48,7 @@ export interface PromptHistoryRow {
   turns?: number;
   toolCalls?: number;
   compactions?: number;
-  billing: BillingKind;
+  billing: BillingMethod;
   outcome?: MeterHistoryOutcome;
   exact: boolean;
   known?: UsageKnown;

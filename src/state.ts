@@ -1,7 +1,7 @@
 import type { AgentActivityOutcome, SessionEntry } from '@earendil-works/pi-coding-agent';
 import type { AgentActivityCounts, UsageTotals } from './format.ts';
 
-export type UsageLike = Extract<SessionEntry, { type: 'usage' }>['usage'];
+export type ModelUsage = Extract<SessionEntry, { type: 'usage' }>['usage'];
 
 export interface PromptMeterState {
   startedAtMs: number;
@@ -18,7 +18,7 @@ export interface PromptMeterState {
   active: boolean;
 }
 
-function numberOrZero(value: unknown): number {
+function nonNegativeOrZero(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0;
 }
 
@@ -33,17 +33,17 @@ function zeroUsage(): UsageTotals {
   };
 }
 
-function normalizeUsage(usage?: UsageLike): UsageTotals {
+function normalizeUsage(usage?: ModelUsage): UsageTotals {
   const cost = usage?.cost;
   const reported = cost?.totalFromProvider === true && typeof cost.total === 'number'
     && Number.isFinite(cost.total) && cost.total >= 0;
   return {
-    input: numberOrZero(usage?.input),
-    output: numberOrZero(usage?.output),
-    cacheRead: numberOrZero(usage?.cacheRead),
-    cacheWrite: numberOrZero(usage?.cacheWrite),
-    totalTokens: numberOrZero(usage?.totalTokens),
-    cost: numberOrZero(cost?.total),
+    input: nonNegativeOrZero(usage?.input),
+    output: nonNegativeOrZero(usage?.output),
+    cacheRead: nonNegativeOrZero(usage?.cacheRead),
+    cacheWrite: nonNegativeOrZero(usage?.cacheWrite),
+    totalTokens: nonNegativeOrZero(usage?.totalTokens),
+    cost: nonNegativeOrZero(cost?.total),
     ...(reported ? { costFromProvider: true } : {}),
   };
 }
@@ -121,7 +121,7 @@ export function activeElapsedMs(state: PromptMeterState, nowMs: number): number 
 export function setStreamingUsage(
   state: PromptMeterState,
   messageKey: string,
-  usage?: UsageLike,
+  usage?: ModelUsage,
 ): void {
   if (state.finalizedMessageKeys.has(messageKey)) return;
   state.streamingMessageKey = messageKey;
@@ -131,7 +131,7 @@ export function setStreamingUsage(
 export function finalizeMessageUsage(
   state: PromptMeterState,
   messageKey: string,
-  usage?: UsageLike,
+  usage?: ModelUsage,
 ): void {
   if (state.finalizedMessageKeys.has(messageKey)) return;
 
@@ -163,7 +163,7 @@ export function recordToolCall(state: PromptMeterState, toolCallId: string): voi
 export function addCompactionUsage(
   state: PromptMeterState,
   compactionKey: string,
-  usage?: UsageLike,
+  usage?: ModelUsage,
 ): void {
   if (state.compactionKeys.has(compactionKey)) return;
   state.compactionKeys.add(compactionKey);

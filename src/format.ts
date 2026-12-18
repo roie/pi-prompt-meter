@@ -16,12 +16,12 @@ export interface AgentActivityCounts {
   compactions: number;
 }
 
-function finiteNonNegative(value: number): number {
+function nonNegativeOrZero(value: number): number {
   return Number.isFinite(value) ? Math.max(0, value) : 0;
 }
 
 export function formatTokens(value: number): string {
-  const normalized = finiteNonNegative(value);
+  const normalized = nonNegativeOrZero(value);
   if (normalized < 1_000) return Math.round(normalized).toString();
   if (normalized < 10_000) return `${(normalized / 1_000).toFixed(1)}k`;
   if (normalized < 1_000_000) return `${Math.round(normalized / 1_000)}k`;
@@ -30,7 +30,7 @@ export function formatTokens(value: number): string {
 }
 
 export function formatDuration(ms: number): string {
-  const totalSeconds = Math.floor(finiteNonNegative(ms) / 1_000);
+  const totalSeconds = Math.floor(nonNegativeOrZero(ms) / 1_000);
   const hours = Math.floor(totalSeconds / 3_600);
   const minutes = Math.floor((totalSeconds % 3_600) / 60);
   const seconds = totalSeconds % 60;
@@ -40,14 +40,14 @@ export function formatDuration(ms: number): string {
 }
 
 export function formatCost(value: number, fromProvider = false): string {
-  return `$${finiteNonNegative(value).toFixed(3)}${fromProvider ? '✓' : ''}`;
+  return `$${nonNegativeOrZero(value).toFixed(3)}${fromProvider ? '✓' : ''}`;
 }
 
 export function formatActivity(activity: AgentActivityCounts): string {
   return [
-    `↻${Math.floor(finiteNonNegative(activity.turns))}`,
-    `TC${Math.floor(finiteNonNegative(activity.toolCalls))}`,
-    `Cmp${Math.floor(finiteNonNegative(activity.compactions))}`,
+    `↻${Math.floor(nonNegativeOrZero(activity.turns))}`,
+    `TC${Math.floor(nonNegativeOrZero(activity.toolCalls))}`,
+    `Cmp${Math.floor(nonNegativeOrZero(activity.compactions))}`,
   ].join(' ');
 }
 
@@ -61,7 +61,7 @@ export function formatMeter(
   label: MeterLabel,
   elapsedMs: number,
   usage: UsageTotals,
-  subscription: boolean,
+  isSubscription: boolean,
   activity?: AgentActivityCounts,
   timeRange?: string,
 ): string {
@@ -76,6 +76,6 @@ export function formatMeter(
   if (timeRange && label !== 'Working') parts.push(timeRange);
   parts.push(formatDuration(elapsedMs), tokens.join(' '));
   if (activity) parts.push(formatActivity(activity));
-  parts.push(`${formatCost(usage.cost, usage.costFromProvider)}${subscription ? ' (sub)' : ''}`);
+  parts.push(`${formatCost(usage.cost, usage.costFromProvider)}${isSubscription ? ' (sub)' : ''}`);
   return parts.join(' · ');
 }

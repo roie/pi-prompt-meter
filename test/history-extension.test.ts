@@ -98,7 +98,7 @@ function context(entries: any[] = [], subscription: boolean | 'unknown' = true) 
         else widgets.delete(key);
       },
       notify() {},
-      custom: async () => ({ kind: 'close' }),
+      custom: async () => ({ action: 'close' }),
     },
     widgets,
     working,
@@ -383,7 +383,7 @@ test('/meter is lazy, TUI-only, and delegates navigation target', async () => {
       return {} as any;
     },
     createMeterView: async (_t: any, _th: any, _c: any, done: any) => {
-      done({ kind: 'navigate', sessionPath: '/old', userEntryId: 'u9' });
+      done({ action: 'navigate', sessionPath: '/old', userEntryId: 'u9' });
       return { render: () => [] };
     },
     navigateToHistoryPrompt: async (_ctx: any, target: any) => {

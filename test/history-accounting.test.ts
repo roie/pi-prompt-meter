@@ -13,9 +13,9 @@ const usage = (input: number) => ({
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: input / 100 },
 });
 
-for (const kind of ['sibling assistant', 'post-settlement compaction']) {
+for (const usageSource of ['sibling assistant', 'post-settlement compaction']) {
   for (const target of ['initiating user', 'follow-up user']) {
-    test(`exact ancestry preserves ${kind} usage under the ${target}`, () => {
+    test(`exact ancestry preserves ${usageSource} usage under the ${target}`, () => {
       const manager = SessionManager.inMemory('/project');
       const at = Date.now();
       const appendUser = (content: string) => manager.appendMessage({ role: 'user', content, timestamp: at });
@@ -33,7 +33,7 @@ for (const kind of ['sibling assistant', 'post-settlement compaction']) {
         billing: 'metered', outcome: 'completed',
       };
       const meter = manager.appendCustomEntry('pi-prompt-meter/v1', record);
-      if (kind === 'sibling assistant') {
+      if (usageSource === 'sibling assistant') {
         manager.branch(target === 'initiating user' ? u1 : u2);
         appendAssistant(7);
       } else {
@@ -55,7 +55,7 @@ for (const kind of ['sibling assistant', 'post-settlement compaction']) {
       assert.equal(exact.durationApproximate, false);
       const uncovered = result.rows.find((row) => !row.exact)!;
       assert.equal(uncovered.input, 7);
-      const boundaryId = kind === 'post-settlement compaction' && target === 'follow-up user'
+      const boundaryId = usageSource === 'post-settlement compaction' && target === 'follow-up user'
         ? meter : target === 'initiating user' ? u1 : u2;
       assert.equal(uncovered.startedAt, Date.parse(entries.find((entry) => entry.id === boundaryId)!.timestamp));
       const trend = aggregateTrendSummary(result.rows, '7d', new Date(at + 10_000)).at(-1)!;

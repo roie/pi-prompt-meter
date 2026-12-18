@@ -9,16 +9,16 @@ import type {
   SessionUsageTotals,
   UsageKnown,
 } from './types.ts';
-import type { UsageLike } from '../state.ts';
+import type { ModelUsage } from '../state.ts';
 
-type SessionEntryLike = SessionEntry | (Pick<SessionEntry, 'id' | 'parentId' | 'timestamp'> & { type: 'inherited' });
+type HistoryEntry = SessionEntry | (Pick<SessionEntry, 'id' | 'parentId' | 'timestamp'> & { type: 'inherited' });
 
-export function isStandaloneUsage(entry: SessionEntryLike): entry is Extract<SessionEntry, { type: 'usage' }> {
+export function isStandaloneUsage(entry: HistoryEntry): entry is Extract<SessionEntry, { type: 'usage' }> {
   return entry.type === 'usage' && !!entry.kind && entry.kind !== 'cache_warm' && !!entry.usage;
 }
 
-interface LegacyAccumulator {
-  prompt: string;
+interface LegacyPrompt {
+  text: string;
   startedAt?: number;
   endedAt?: number;
   input: number;
@@ -38,7 +38,7 @@ function timestampMs(value: unknown): number | undefined {
   return Number.isFinite(ms) ? ms : undefined;
 }
 
-function addUsage(target: SessionUsageTotals & { known?: UsageKnown }, usage?: UsageLike): void {
+function addUsage(target: SessionUsageTotals & { known?: UsageKnown }, usage?: ModelUsage): void {
   const fields = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
   for (const field of fields) {
     const value = usage?.[field];
@@ -76,7 +76,7 @@ function outcomeFromStopReason(reason: unknown): MeterHistoryOutcome | undefined
   return undefined;
 }
 
-function exactRow(record: MeterHistoryRecordV1, meta: SessionMeta): PromptHistoryRow {
+function rowFromRecord(record: MeterHistoryRecordV1, meta: SessionMeta): PromptHistoryRow {
   return {
     sessionId: meta.id,
     sessionPath: meta.path,
@@ -103,29 +103,28 @@ function exactRow(record: MeterHistoryRecordV1, meta: SessionMeta): PromptHistor
 }
 
 export function excludeInheritedEntries(
-  entries: SessionEntryLike[],
-  inheritedEntries: SessionEntryLike[],
-): SessionEntryLike[] {
-  // Pi forks preserve entry identity but can re-chain parentId when omitting labels.
-  const identity = (entry: SessionEntryLike): string => JSON.stringify([entry.id, entry.timestamp, entry.type]);
+  entries: HistoryEntry[],
+  inheritedEntries: HistoryEntry[],
+): HistoryEntry[] {
+  const identity = (entry: HistoryEntry): string => JSON.stringify([entry.id, entry.timestamp, entry.type]);
   const inherited = new Set(inheritedEntries.map(identity));
   const copied = new Set(entries.filter((entry) => inherited.has(identity(entry))).map((entry) => entry.id));
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
-  const continuedUsers = new Map<string, string>();
+  const continuations = new Map<string, string>();
 
   for (const entry of entries) {
     if (copied.has(entry.id)) continue;
     const role = entry.type === 'message' ? entry.message?.role : undefined;
     if (role !== 'assistant' && role !== 'toolResult' && entry.type !== 'compaction' && !isStandaloneUsage(entry)) continue;
-    let ancestor: SessionEntryLike | undefined = entry;
+    let ancestor: HistoryEntry | undefined = entry;
     let boundary: string | undefined;
     const seen = new Set<string>();
     while (ancestor && !seen.has(ancestor.id)) {
       seen.add(ancestor.id);
       if (boundary === undefined && copied.has(ancestor.id)) boundary = ancestor.timestamp;
       if (ancestor.type === 'message' && ancestor.message?.role === 'user') {
-        if (copied.has(ancestor.id) && !continuedUsers.has(ancestor.id)) {
-          continuedUsers.set(ancestor.id, boundary ?? '');
+        if (copied.has(ancestor.id) && !continuations.has(ancestor.id)) {
+          continuations.set(ancestor.id, boundary ?? '');
         }
         break;
       }
@@ -135,23 +134,22 @@ export function excludeInheritedEntries(
 
   return entries.map((entry) => {
     if (!copied.has(entry.id)) return entry;
-    const continuedAt = continuedUsers.get(entry.id);
+    const continuedAt = continuations.get(entry.id);
     if (continuedAt !== undefined) return { ...entry, timestamp: continuedAt };
-    // Keep ancestry for new work without retaining copied usage or meter records.
     return { type: 'inherited', id: entry.id, parentId: entry.parentId, timestamp: entry.timestamp };
   });
 }
 
 export function reconstructSessionHistory(
-  entries: SessionEntryLike[],
+  entries: HistoryEntry[],
   meta: SessionMeta,
 ): SessionHistorySummary {
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const nearestUserMemo = new Map<string, string | undefined>();
 
-  const nearestUser = (entry: SessionEntryLike): string | undefined => {
+  const nearestUser = (entry: HistoryEntry): string | undefined => {
     if (nearestUserMemo.has(entry.id)) return nearestUserMemo.get(entry.id);
-    let current: SessionEntryLike | undefined = entry;
+    let current: HistoryEntry | undefined = entry;
     const visited: string[] = [];
     const seen = new Set<string>();
     let resolved: string | undefined;
@@ -172,29 +170,28 @@ export function reconstructSessionHistory(
     return resolved;
   };
 
-  const exactByUser = new Map<string, MeterHistoryRecordV1>();
+  const records = new Map<string, MeterHistoryRecordV1>();
   const coveredUsers = new Set<string>();
   const coveredEntries = new Set<string>();
   const afterSettlement = new Set<string>();
   for (const entry of entries) {
     if (entry.type !== 'custom' || entry.customType !== METER_ENTRY_TYPE) continue;
-    const parsed = parseMeterHistoryRecord(entry.data);
-    if (!parsed) continue;
-    exactByUser.set(parsed.userEntryId, parsed);
+    const record = parseMeterHistoryRecord(entry.data);
+    if (!record) continue;
+    records.set(record.userEntryId, record);
     afterSettlement.add(entry.id);
 
-    // A settled meter covers its ancestor path, including steering and follow-ups.
-    const path: SessionEntryLike[] = [];
+    const path: HistoryEntry[] = [];
     const seen = new Set<string>();
     let ancestor = entry.parentId ? byId.get(entry.parentId) : undefined;
     while (ancestor && !seen.has(ancestor.id)) {
       seen.add(ancestor.id);
       path.push(ancestor);
-      if (ancestor.id === parsed.userEntryId) {
+      if (ancestor.id === record.userEntryId) {
         coveredEntries.add(entry.id);
         for (const covered of path) {
           coveredEntries.add(covered.id);
-          if (!parsed.includesUsageEntries && isStandaloneUsage(covered)) addUsage(parsed, covered.usage);
+          if (!record.includesUsageEntries && isStandaloneUsage(covered)) addUsage(record, covered.usage);
           if (covered.type === 'message' && covered.message?.role === 'user') {
             coveredUsers.add(covered.id);
           }
@@ -205,11 +202,11 @@ export function reconstructSessionHistory(
     }
   }
 
-  const legacy = new Map<string, LegacyAccumulator>();
+  const prompts = new Map<string, LegacyPrompt>();
   for (const entry of entries) {
     if (entry.type !== 'message' || entry.message?.role !== 'user') continue;
-    legacy.set(entry.id, {
-      prompt: promptText(entry.message.content),
+    prompts.set(entry.id, {
+      text: promptText(entry.message.content),
       startedAt: timestampMs(entry.timestamp),
       input: 0,
       output: 0,
@@ -229,74 +226,75 @@ export function reconstructSessionHistory(
       afterSettlement.add(entry.id);
       if (isStandaloneUsage(entry)) return;
     }
-    const userId = nearestUser(entry);
-    if (!userId) return;
-    const target = legacy.get(userId);
-    if (!target) return;
+    const userEntryId = nearestUser(entry);
+    if (!userEntryId) return;
+    const prompt = prompts.get(userEntryId);
+    if (!prompt) return;
 
-    let usage: UsageLike | undefined;
+    let usage: ModelUsage | undefined;
     if (message?.role === 'assistant' || message?.role === 'toolResult') usage = message.usage;
     else if (entry.type === 'compaction' || isStandaloneUsage(entry)) usage = entry.usage;
     else return;
 
-    if (!uncoveredUsers.has(userId) && coveredUsers.has(userId)) {
-      // Additional time starts at the covered boundary, not the already-metered start.
+    if (!uncoveredUsers.has(userEntryId) && coveredUsers.has(userEntryId)) {
       const seen = new Set<string>();
       let boundary = entry.parentId ? byId.get(entry.parentId) : undefined;
       while (boundary && !seen.has(boundary.id)) {
         seen.add(boundary.id);
         if (coveredEntries.has(boundary.id)) {
-          target.startedAt = timestampMs(boundary.timestamp);
+          prompt.startedAt = timestampMs(boundary.timestamp);
           break;
         }
         boundary = boundary.parentId ? byId.get(boundary.parentId) : undefined;
       }
     }
-    uncoveredUsers.add(userId);
-    const at = timestampMs(entry.timestamp);
-    if (at !== undefined && (target.endedAt === undefined || at > target.endedAt)) target.endedAt = at;
+    uncoveredUsers.add(userEntryId);
+    const timestamp = timestampMs(entry.timestamp);
+    if (timestamp !== undefined && (prompt.endedAt === undefined || timestamp > prompt.endedAt)) {
+      prompt.endedAt = timestamp;
+    }
 
-    addUsage(target, usage);
+    addUsage(prompt, usage);
 
-    if (message?.role === 'assistant' && order >= target.latestAssistantOrder) {
-      target.latestAssistantOrder = order;
-      target.outcome = outcomeFromStopReason(message.stopReason);
+    if (message?.role === 'assistant' && order >= prompt.latestAssistantOrder) {
+      prompt.latestAssistantOrder = order;
+      prompt.outcome = outcomeFromStopReason(message.stopReason);
     }
   });
 
   const rows: PromptHistoryRow[] = [];
-  for (const [userId, acc] of legacy) {
-    const exact = exactByUser.get(userId);
-    if (exact) rows.push(exactRow(exact, meta));
-    if ((exact || coveredUsers.has(userId)) && !uncoveredUsers.has(userId)) continue;
-    const validDuration =
-      acc.startedAt !== undefined && acc.endedAt !== undefined && acc.endedAt >= acc.startedAt
-        ? acc.endedAt - acc.startedAt
+  for (const [userEntryId, prompt] of prompts) {
+    const record = records.get(userEntryId);
+    if (record) rows.push(rowFromRecord(record, meta));
+    if ((record || coveredUsers.has(userEntryId)) && !uncoveredUsers.has(userEntryId)) continue;
+    const durationMs =
+      prompt.startedAt !== undefined && prompt.endedAt !== undefined && prompt.endedAt >= prompt.startedAt
+        ? prompt.endedAt - prompt.startedAt
         : undefined;
     rows.push({
       sessionId: meta.id,
       sessionPath: meta.path,
-      userEntryId: userId,
-      prompt: acc.prompt,
-      startedAt: acc.startedAt,
-      endedAt: acc.endedAt,
-      durationMs: validDuration,
-      durationApproximate: validDuration !== undefined,
-      input: acc.input,
-      output: acc.output,
-      cacheRead: acc.cacheRead,
-      cacheWrite: acc.cacheWrite,
-      cost: acc.cost,
-      ...(acc.costFromProvider ? { costFromProvider: true } : {}),
+      userEntryId,
+      prompt: prompt.text,
+      startedAt: prompt.startedAt,
+      endedAt: prompt.endedAt,
+      durationMs,
+      durationApproximate: durationMs !== undefined,
+      input: prompt.input,
+      output: prompt.output,
+      cacheRead: prompt.cacheRead,
+      cacheWrite: prompt.cacheWrite,
+      cost: prompt.cost,
+      ...(prompt.costFromProvider ? { costFromProvider: true } : {}),
       billing: 'unknown',
-      outcome: acc.outcome,
+      outcome: prompt.outcome,
       exact: false,
-      known: { ...acc.known },
+      known: { ...prompt.known },
     });
   }
 
-  for (const [userId, exact] of exactByUser) {
-    if (!legacy.has(userId)) rows.push(exactRow(exact, meta));
+  for (const [userEntryId, record] of records) {
+    if (!prompts.has(userEntryId)) rows.push(rowFromRecord(record, meta));
   }
 
   rows.sort((a, b) => (a.startedAt ?? Number.POSITIVE_INFINITY) - (b.startedAt ?? Number.POSITIVE_INFINITY));

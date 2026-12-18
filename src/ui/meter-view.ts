@@ -2,7 +2,7 @@ import type { ThemeColor } from '@earendil-works/pi-coding-agent';
 import { matchesKey, truncateToWidth, type Component, type TUI } from '@earendil-works/pi-tui';
 import type { ProjectHistoryCatalog } from '../history/catalog.ts';
 import { monthKeyFromMs } from '../history/catalog.ts';
-import type { PromptHistoryRow, SessionHistorySummary } from '../history/types.ts';
+import type { SessionHistorySummary } from '../history/types.ts';
 import {
   addRowsToTrendDataset,
   aggregateTrendDatasetSummary,
@@ -11,34 +11,29 @@ import {
   type TrendRange,
   type TrendSummaryBucket,
 } from '../trends.ts';
-import { renderHistory, type HistorySelection, type MeterThemeLike } from './render-history.ts';
+import { renderHistory, type PromptSelection, type MeterTheme } from './render-history.ts';
 import { renderTrendSections, type TrendRenderSections } from './render-trends.ts';
 
-export type MeterViewResult =
-  | { kind: 'close' }
-  | { kind: 'navigate'; sessionPath: string; userEntryId: string };
+export type MeterViewAction =
+  | { action: 'close' }
+  | { action: 'navigate'; sessionPath: string; userEntryId: string };
 
-type Mode = 'history' | 'trends';
+type MeterTab = 'history' | 'trends';
 const RANGES: TrendRange[] = ['7d', '30d', '3mo', '6mo', '1y', 'all'];
 
-interface CatalogLike {
-  initialMonth(now: Date): Promise<string | undefined>;
-  shiftMonth(key: string, delta: number): string;
-  sessionsForMonth(key: string): Promise<SessionHistorySummary[]>;
-  loadDetails(path: string): Promise<SessionHistorySummary | undefined>;
-  forEachSessionRows(visit: (rows: PromptHistoryRow[]) => void | Promise<void>): Promise<void>;
-  warnings?: Array<{ sessionPath: string; message: string }>;
-}
+type MeterCatalog = Pick<ProjectHistoryCatalog,
+  'initialMonth' | 'shiftMonth' | 'sessionsForMonth' | 'loadDetails' | 'forEachSessionRows' | 'warnings'
+>;
 
-function themeFg(theme: MeterThemeLike, role: ThemeColor, value: string): string {
+function themeFg(theme: MeterTheme, role: ThemeColor, value: string): string {
   try { return theme.fg?.(role, value) ?? value; } catch { return value; }
 }
 
-function themeBold(theme: MeterThemeLike, value: string): string {
+function themeBold(theme: MeterTheme, value: string): string {
   try { return theme.bold?.(value) ?? value; } catch { return value; }
 }
 
-function themeUnderline(theme: MeterThemeLike, value: string): string {
+function themeUnderline(theme: MeterTheme, value: string): string {
   try { return theme.underline?.(value) ?? value; } catch { return value; }
 }
 
@@ -52,10 +47,10 @@ export interface MeterViewOptions {
 }
 
 export class MeterView implements Component {
-  private mode: Mode = 'history';
+  private tab: MeterTab = 'history';
   private month: string;
   private sessions: SessionHistorySummary[] = [];
-  private selected?: HistorySelection;
+  private selected?: PromptSelection;
   private range: TrendRange = '30d';
   private trendDataset: TrendDataset | undefined;
   private buckets: TrendSummaryBucket[] = [];
@@ -64,14 +59,14 @@ export class MeterView implements Component {
   private monthLoadGeneration = 0;
 
   private readonly tui: TUI;
-  private readonly theme: MeterThemeLike;
-  private readonly catalog: CatalogLike;
-  private readonly done: (result: MeterViewResult) => void;
+  private readonly theme: MeterTheme;
+  private readonly catalog: MeterCatalog;
+  private readonly done: (result: MeterViewAction) => void;
   private readonly currentSessionPath?: string;
   private readonly now: Date;
   private readonly currentMonth: string;
 
-  private constructor(tui: TUI, theme: MeterThemeLike, catalog: CatalogLike, done: (result: MeterViewResult) => void, options: MeterViewOptions) {
+  private constructor(tui: TUI, theme: MeterTheme, catalog: MeterCatalog, done: (result: MeterViewAction) => void, options: MeterViewOptions) {
     this.tui = tui;
     this.theme = theme;
     this.catalog = catalog;
@@ -84,12 +79,12 @@ export class MeterView implements Component {
 
   static async create(
     tui: TUI,
-    theme: MeterThemeLike,
-    catalog: ProjectHistoryCatalog | CatalogLike,
-    done: (result: MeterViewResult) => void,
+    theme: MeterTheme,
+    catalog: MeterCatalog,
+    done: (result: MeterViewAction) => void,
     options: MeterViewOptions = {},
   ): Promise<MeterView> {
-    const view = new MeterView(tui, theme, catalog as CatalogLike, done, options);
+    const view = new MeterView(tui, theme, catalog, done, options);
     const initial = await view.catalog.initialMonth(view.now);
     if (initial && initial <= view.currentMonth) view.month = initial;
     await view.loadMonth(false);
@@ -98,7 +93,7 @@ export class MeterView implements Component {
 
   snapshot() {
     return {
-      mode: this.mode,
+      tab: this.tab,
       month: this.month,
       sessions: this.sessions,
       selected: this.selected ? { ...this.selected } : undefined,
@@ -115,8 +110,8 @@ export class MeterView implements Component {
   }
 
   private chooseDefaultSelection(): void {
-    const items = this.selectableItems();
-    this.selected = items.find(item => item.sessionPath === this.currentSessionPath) ?? items[0];
+    const prompts = this.selectablePrompts();
+    this.selected = prompts.find(prompt => prompt.sessionPath === this.currentSessionPath) ?? prompts[0];
   }
 
   private async loadMonth(requestRender = true): Promise<void> {
@@ -143,28 +138,28 @@ export class MeterView implements Component {
     this.setPending(this.loadMonth(false));
   }
 
-  private selectableItems(): HistorySelection[] {
-    const items: HistorySelection[] = [];
+  private selectablePrompts(): PromptSelection[] {
+    const prompts: PromptSelection[] = [];
     for (const session of this.sessions) {
       for (const [rowIndex, row] of session.rows.entries()) {
-        items.push({ kind: 'prompt', sessionPath: session.sessionPath, rowIndex, userEntryId: row.userEntryId });
+        prompts.push({ sessionPath: session.sessionPath, rowIndex, userEntryId: row.userEntryId });
       }
     }
-    return items;
+    return prompts;
   }
 
   private moveSelection(delta: number): void {
-    const items = this.selectableItems();
-    if (items.length === 0) return;
-    const index = this.selected
-      ? items.findIndex(
-          (item) =>
-            item.sessionPath === this.selected?.sessionPath
-            && item.rowIndex === this.selected?.rowIndex,
+    const prompts = this.selectablePrompts();
+    if (prompts.length === 0) return;
+    const selectedIndex = this.selected
+      ? prompts.findIndex(
+          (prompt) =>
+            prompt.sessionPath === this.selected?.sessionPath
+            && prompt.rowIndex === this.selected?.rowIndex,
         )
       : -1;
-    const next = Math.max(0, Math.min(items.length - 1, (index < 0 ? 0 : index) + delta));
-    this.selected = items[next];
+    const nextIndex = Math.max(0, Math.min(prompts.length - 1, (selectedIndex < 0 ? 0 : selectedIndex) + delta));
+    this.selected = prompts[nextIndex];
     this.tui.requestRender();
   }
 
@@ -172,7 +167,7 @@ export class MeterView implements Component {
     if (!this.selected) return;
     this.closed = true;
     this.done({
-      kind: 'navigate',
+      action: 'navigate',
       sessionPath: this.selected.sessionPath,
       userEntryId: this.selected.userEntryId,
     });
@@ -201,17 +196,17 @@ export class MeterView implements Component {
     if (this.closed) return;
     if (matchesKey(data, 'escape')) {
       this.closed = true;
-      this.done({ kind: 'close' });
+      this.done({ action: 'close' });
       return;
     }
     if (matchesKey(data, 'tab')) {
-      this.mode = this.mode === 'history' ? 'trends' : 'history';
-      if (this.mode === 'trends') this.ensureTrendRows();
+      this.tab = this.tab === 'history' ? 'trends' : 'history';
+      if (this.tab === 'trends') this.ensureTrendRows();
       this.tui.requestRender();
       return;
     }
 
-    if (this.mode === 'history') {
+    if (this.tab === 'history') {
       if (matchesKey(data, 'left')) this.changeMonth(-1);
       else if (matchesKey(data, 'right')) this.changeMonth(1);
       else if (matchesKey(data, 'up')) this.moveSelection(-1);
@@ -233,23 +228,23 @@ export class MeterView implements Component {
   }
 
   private header(width: number): string[] {
-    const tab = (label: string, active: boolean): string => {
+    const tabLabel = (label: string, active: boolean): string => {
       const styled = active ? themeUnderline(this.theme, themeBold(this.theme, label)) : label;
       return themeFg(this.theme, active ? 'accent' : 'muted', styled);
     };
     return [
       truncateToWidth(themeFg(this.theme, 'accent', themeBold(this.theme, 'Prompt Meter')), width, '…'),
       '',
-      truncateToWidth(`${tab('History', this.mode === 'history')}   ${tab('Trends', this.mode === 'trends')}`, width, '…'),
+      truncateToWidth(`${tabLabel('History', this.tab === 'history')}   ${tabLabel('Trends', this.tab === 'trends')}`, width, '…'),
       '',
     ];
   }
 
   private footer(width: number): string[] {
-    const note = this.mode === 'history'
+    const note = this.tab === 'history'
       ? '≈ marks duration reconstructed from historical session timestamps.'
       : 'Activity bars are relative to Time within the selected range.';
-    const hints: Array<[string, string]> = this.mode === 'history'
+    const hints: Array<[string, string]> = this.tab === 'history'
       ? [['↑↓', 'Navigate'], ['←→', 'Month'], ['Enter', 'Jump'], ['Tab', 'Trends'], ['Esc', 'Close']]
       : [['←→', 'Range'], ['Tab', 'History'], ['Esc', 'Close']];
     const controls = hints.map(([key, action]) =>
@@ -310,14 +305,13 @@ export class MeterView implements Component {
     const frameLimit = terminalRows ? Math.max(0, terminalRows - 3) : undefined;
     let sections: TrendRenderSections | undefined;
     let bodyLimit = this.availableBodyLines(footer.length);
-    if (this.mode === 'trends') {
+    if (this.tab === 'trends') {
       const options = { range: this.range, buckets: this.buckets, width: contentWidth, theme: this.theme };
       sections = renderTrendSections(options);
       const minimumRows = Math.min(2, sections.rows.length);
       if (frameLimit !== undefined) {
         bodyLimit = Math.max(0, frameLimit - header.length - footer.length);
         if (sections.headers.length + minimumRows > bodyLimit) {
-          // Remove spacing as a whole before sacrificing table structure or controls.
           header = header.filter(Boolean);
           footer = footer.filter(Boolean);
           sections.headers = sections.headers.filter(Boolean);
@@ -329,7 +323,7 @@ export class MeterView implements Component {
         }
       }
     }
-    const body = this.mode === 'history'
+    const body = this.tab === 'history'
       ? this.historyViewport(
           renderHistory({
             month: this.month,

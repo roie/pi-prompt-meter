@@ -1,11 +1,11 @@
 import type { AgentActivityOutcome, ExtensionAPI, ExtensionContext, MessageStartEvent } from '@earendil-works/pi-coding-agent';
 import { listProjectHistory } from './history/catalog.ts';
 import { navigateToHistoryPrompt } from './navigation.ts';
-import { MeterView, type MeterViewResult } from './ui/meter-view.ts';
+import { MeterView, type MeterViewAction } from './ui/meter-view.ts';
 import { renderMeterHistoryEntry } from './ui/render-meter-entry.ts';
 import { isStandaloneUsage } from './history/reconstruct.ts';
 import { METER_ENTRY_TYPE } from './history/record.ts';
-import type { BillingKind, MeterHistoryOutcome, MeterHistoryRecordV1 } from './history/types.ts';
+import type { BillingMethod, MeterHistoryOutcome, MeterHistoryRecordV1 } from './history/types.ts';
 import { formatMeter } from './format.ts';
 import {
   activeElapsedMs,
@@ -52,7 +52,7 @@ const defaultRuntime: PromptMeterRuntime = {
   clearInterval: (handle) => globalThis.clearInterval(handle as number),
 };
 
-function billingKind(ctx: ExtensionContext): BillingKind {
+function billingMethod(ctx: ExtensionContext): BillingMethod {
   if (!ctx.model) return 'unknown';
   return ctx.modelRegistry.isUsingOAuth(ctx.model) ? 'subscription' : 'metered';
 }
@@ -63,9 +63,9 @@ function historyOutcome(outcome: AgentActivityOutcome | undefined): MeterHistory
   return 'completed';
 }
 
-function safeSetStatus(ctx: ExtensionContext, text: string | undefined): void {
+function clearStatus(ctx: ExtensionContext): void {
   try {
-    ctx.ui.setStatus(STATUS_KEY, text);
+    ctx.ui.setStatus(STATUS_KEY, undefined);
   } catch {
     // Display failures must never interfere with the agent run.
   }
@@ -94,7 +94,7 @@ export function registerPromptMeter(
 ): void {
   let state: PromptMeterState | undefined;
   let timer: unknown;
-  let subscription = false;
+  let isSubscription = false;
   let turnOffset = 0;
   let assistantKeysByTimestamp = new Map<number, string>();
   let currentAssistantKey: string | undefined;
@@ -118,7 +118,7 @@ export function registerPromptMeter(
   const clearPromptState = (ctx: ExtensionContext): void => {
     stopTimer();
     state = undefined;
-    subscription = false;
+    isSubscription = false;
     turnOffset = 0;
     assistantKeysByTimestamp = new Map<number, string>();
     currentAssistantKey = undefined;
@@ -127,7 +127,7 @@ export function registerPromptMeter(
     userEntryId = undefined;
     lastLeaf = null;
     includesUsageEntries = false;
-    safeSetStatus(ctx, undefined);
+    clearStatus(ctx);
     clearWidget(ctx);
     safeSetWorkingMessage(ctx);
   };
@@ -162,7 +162,7 @@ export function registerPromptMeter(
         'Working',
         activeElapsedMs(state, runtime.now()),
         snapshotTotals(state),
-        subscription,
+        isSubscription,
         snapshotActivity(state),
       ),
     );
@@ -174,20 +174,20 @@ export function registerPromptMeter(
     if (leaf === lastLeaf) return;
 
     let id = leaf;
-    let firstUser: string | undefined;
+    let firstUserId: string | undefined;
     const seen = new Set<string>();
     while (id && id !== lastLeaf && !seen.has(id)) {
       seen.add(id);
       const entry = sessionManager.getEntry(id);
       if (!entry) break;
-      if (entry.type === 'message' && entry.message.role === 'user') firstUser = entry.id;
+      if (entry.type === 'message' && entry.message.role === 'user') firstUserId = entry.id;
       if (isStandaloneUsage(entry)) {
         finalizeMessageUsage(state, `usage:${entry.id}`, entry.usage);
         includesUsageEntries = true;
       }
       id = entry.parentId;
     }
-    userEntryId ??= firstUser;
+    userEntryId ??= firstUserId;
     lastLeaf = leaf;
   };
 
@@ -216,14 +216,14 @@ export function registerPromptMeter(
         return;
       }
 
-      const result = await ctx.ui.custom<MeterViewResult>(
+      const result = await ctx.ui.custom<MeterViewAction>(
         (tui, theme, _keybindings, done) =>
           services.createMeterView(tui, theme, catalog, done, {
             currentSessionPath: ctx.sessionManager.getSessionFile(),
           }),
       );
 
-      if (result.kind === 'navigate') {
+      if (result.action === 'navigate') {
         await services.navigateToHistoryPrompt(ctx, {
           sessionPath: result.sessionPath,
           userEntryId: result.userEntryId,
@@ -243,11 +243,12 @@ export function registerPromptMeter(
 
   pi.on('before_agent_start', (event, ctx) => {
     clearPromptState(ctx);
-    // Empty, image-free runs are internal probes, not user prompts (e.g. /context).
-    if (event.messageType !== 'user' || (!event.prompt.trim() && !event.images?.length)) return;
+    if (event.messageType !== 'user') return;
+    const hasPromptContent = event.prompt.trim().length > 0 || (event.images?.length ?? 0) > 0;
+    if (!hasPromptContent) return;
     lastLeaf = ctx.sessionManager.getLeafId();
     state = createPromptMeter(runtime.now());
-    subscription = billingKind(ctx) === 'subscription';
+    isSubscription = billingMethod(ctx) === 'subscription';
     promptText = event.prompt;
     refreshWorking(ctx);
     startTimer(ctx);
@@ -255,7 +256,6 @@ export function registerPromptMeter(
 
   pi.on('agent_start', () => {
     if (!state?.active) return;
-    // Pi resets turnIndex on continuation without settling the prompt.
     turnOffset = snapshotActivity(state).turns;
   });
 
@@ -286,8 +286,7 @@ export function registerPromptMeter(
     if (event.message.role === 'assistant') {
       const key = assistantKey(event.message);
       finalizeMessageUsage(state, key, event.message.usage);
-      // Pi skips agent_before_settle on abort, so retain the latest terminal outcome.
-      const stopReason = event.message.stopReason;
+      const { stopReason } = event.message;
       setOutcome(state, stopReason === 'aborted' || stopReason === 'error' ? stopReason : 'completed');
       if (currentAssistantKey === key) currentAssistantKey = undefined;
     } else if (event.message.role === 'toolResult') {
@@ -335,7 +334,7 @@ export function registerPromptMeter(
     state.active = false;
     stopTimer();
     safeSetWorkingMessage(ctx);
-    safeSetStatus(ctx, undefined);
+    clearStatus(ctx);
     clearWidget(ctx);
     let persisted = false;
 
@@ -360,7 +359,7 @@ export function registerPromptMeter(
           toolCalls: activity.toolCalls,
           compactions: activity.compactions,
           transcript: true,
-          billing: billingKind(ctx),
+          billing: billingMethod(ctx),
           outcome: historyOutcome(state.outcome),
         });
         persisted = true;

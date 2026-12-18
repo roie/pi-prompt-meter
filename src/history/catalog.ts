@@ -88,7 +88,7 @@ export class ProjectHistoryCatalog {
     return summary.startedAt === undefined ? undefined : monthKeyFromMs(summary.startedAt);
   }
 
-  private validCached(
+  private cachedSummary(
     cache: Map<string, CachedSummary>,
     meta: CatalogSession,
   ): CachedSummary | undefined {
@@ -103,10 +103,10 @@ export class ProjectHistoryCatalog {
     }
   }
 
-  private reconstruct(meta: CatalogSession, projectOnly = false): SessionHistorySummary {
+  private reconstruct(meta: CatalogSession, skipInherited = false): SessionHistorySummary {
     const manager = this.source.open(meta.path);
     const entries = manager.getEntries();
-    if (projectOnly && meta.parentSessionPath && this.byPath.has(meta.parentSessionPath)) {
+    if (skipInherited && meta.parentSessionPath && this.byPath.has(meta.parentSessionPath)) {
       const parent = this.source.open(meta.parentSessionPath);
       return reconstructSessionHistory(excludeInheritedEntries(entries, parent.getEntries()), meta);
     }
@@ -117,10 +117,10 @@ export class ProjectHistoryCatalog {
     const meta = this.byPath.get(path);
     if (!meta) return undefined;
 
-    const cachedDetails = this.validCached(this.detailsCache, meta);
+    const cachedDetails = this.cachedSummary(this.detailsCache, meta);
     if (cachedDetails) return cachedDetails.summary ? headerOnly(cachedDetails.summary) : undefined;
 
-    const cachedHeader = this.validCached(this.headerCache, meta);
+    const cachedHeader = this.cachedSummary(this.headerCache, meta);
     if (cachedHeader) return cachedHeader.summary;
 
     try {
@@ -134,7 +134,7 @@ export class ProjectHistoryCatalog {
     }
   }
 
-  private metadataCandidates(key: MonthKey): CatalogSession[] {
+  private monthCandidates(key: MonthKey): CatalogSession[] {
     const bounds = monthBounds(key);
     if (!bounds) return [];
     return [...this.byPath.values()].filter((session) => {
@@ -146,7 +146,7 @@ export class ProjectHistoryCatalog {
 
   async sessionsForMonth(key: MonthKey): Promise<SessionHistorySummary[]> {
     const summaries: SessionHistorySummary[] = [];
-    for (const meta of this.metadataCandidates(key)) {
+    for (const meta of this.monthCandidates(key)) {
       const summary = await this.load(meta.path);
       if (summary && summary.startedAt !== undefined && this.monthFor(summary) === key) summaries.push(summary);
     }
@@ -157,7 +157,7 @@ export class ProjectHistoryCatalog {
     const meta = this.byPath.get(path);
     if (!meta) return undefined;
 
-    const cached = this.validCached(this.detailsCache, meta);
+    const cached = this.cachedSummary(this.detailsCache, meta);
     if (cached) return cached.summary;
 
     try {
@@ -176,7 +176,7 @@ export class ProjectHistoryCatalog {
     visit: (rows: PromptHistoryRow[]) => void | Promise<void>,
   ): Promise<void> {
     for (const meta of this.byPath.values()) {
-      const cached = this.validCached(this.detailsCache, meta);
+      const cached = this.cachedSummary(this.detailsCache, meta);
       if (cached && !meta.parentSessionPath) {
         if (cached.summary) await visit(cached.summary.rows);
         continue;

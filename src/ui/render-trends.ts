@@ -7,42 +7,42 @@ import {
   type TrendRange,
   type TrendSummaryBucket,
 } from '../trends.ts';
-import type { MeterThemeLike } from './render-history.ts';
+import type { MeterTheme } from './render-history.ts';
 
 const RANGES: TrendRange[] = ['7d', '30d', '3mo', '6mo', '1y', 'all'];
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
-function themeFg(theme: MeterThemeLike | undefined, role: ThemeColor, text: string): string {
+function themeFg(theme: MeterTheme | undefined, role: ThemeColor, text: string): string {
   try { return theme?.fg?.(role, text) ?? text; } catch { return text; }
 }
 
-function themeBold(theme: MeterThemeLike | undefined, text: string): string {
+function themeBold(theme: MeterTheme | undefined, text: string): string {
   try { return theme?.bold?.(text) ?? text; } catch { return text; }
 }
 
-function themeUnderline(theme: MeterThemeLike | undefined, text: string): string {
+function themeUnderline(theme: MeterTheme | undefined, text: string): string {
   try { return theme?.underline?.(text) ?? text; } catch { return text; }
 }
 
-function activeChoice(theme: MeterThemeLike | undefined, label: string, active: boolean): string {
+function activeChoice(theme: MeterTheme | undefined, label: string, active: boolean): string {
   if (!active) return themeFg(theme, 'muted', label);
   return themeFg(theme, 'accent', themeUnderline(theme, themeBold(theme, label)));
 }
 
 function dayLabel(ms: number): string {
-  const d = new Date(ms);
-  return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+  const date = new Date(ms);
+  return `${MONTHS[date.getMonth()]} ${date.getDate()}`;
 }
 
 function monthLabel(ms: number): string {
-  const d = new Date(ms);
-  return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  const date = new Date(ms);
+  return `${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
 }
 
 function addDays(ms: number, days: number): number {
-  const d = new Date(ms);
-  d.setDate(d.getDate() + days);
-  return d.getTime();
+  const date = new Date(ms);
+  date.setDate(date.getDate() + days);
+  return date.getTime();
 }
 
 function sameMonth(a: Date, b: Date): boolean {
@@ -111,7 +111,7 @@ function compactBucketLine(
   label: string,
   barLength: number,
   width: number,
-  theme?: MeterThemeLike,
+  theme?: MeterTheme,
 ): string {
   const bar = barLength > 0 ? themeFg(theme, 'accent', '█'.repeat(barLength)) : themeFg(theme, 'muted', '·');
   return truncateToWidth(`${compactBucketContent(bucket, label)} · ${bar}`, width, '…');
@@ -131,7 +131,7 @@ export function renderTrendSections(options: {
   range: TrendRange;
   buckets: TrendSummaryBucket[];
   width: number;
-  theme?: MeterThemeLike;
+  theme?: MeterTheme;
   compact?: boolean;
 }): TrendRenderSections {
   const rows: string[] = [];
@@ -191,7 +191,7 @@ export function renderTrendSections(options: {
   const groupingTitle = `By ${grouping} · ↻ Turns · TC Tool calls · Cmp Compactions`;
 
   if (width < 86 || width < fixedWidth + 4 || options.compact) {
-    const longest = Math.max(...activeRows.map(({ bucket }, i) => visibleWidth(compactBucketContent(bucket, labels[i]!))));
+    const longest = Math.max(...activeRows.map(({ bucket }, rowIndex) => visibleWidth(compactBucketContent(bucket, labels[rowIndex]!))));
     const activity = scaleTrendActivity(options.buckets, Math.max(1, Math.min(20, width - longest - 3)));
     const sectionWidth = Math.min(width, 72);
     lines.push(themeFg(options.theme, 'accent', themeBold(options.theme, truncateToWidth(groupingTitle, width, '…'))));

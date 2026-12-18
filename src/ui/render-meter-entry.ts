@@ -30,7 +30,6 @@ export function formatMeterHistoryEntry(data: unknown): { label: MeterLabel; tex
   const record = parseMeterHistoryRecord(data);
   if (!record || record.transcript !== true) return undefined;
   const activity = activityForRecord(record);
-  // Incomplete counters stay history-only.
   if (!activity) return undefined;
 
   const label = labelForOutcome(record.outcome);

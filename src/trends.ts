@@ -294,10 +294,10 @@ function addActivityCounts(
   row: PromptHistoryRow,
 ): void {
   for (const field of ['turns', 'toolCalls', 'compactions'] as const) {
-    const value = row[field];
-    // One missing contribution makes the total unknown, including across grouped days.
-    target[field] = target[field] !== undefined && value !== undefined && Number.isSafeInteger(value) && value >= 0
-      ? target[field]! + value
+    const previousTotal = target[field];
+    const count = row[field];
+    target[field] = previousTotal !== undefined && count !== undefined && Number.isSafeInteger(count) && count >= 0
+      ? previousTotal + count
       : undefined;
   }
 }

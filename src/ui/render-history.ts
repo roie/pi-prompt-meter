@@ -4,24 +4,23 @@ import { formatCost, formatDuration, formatOptionalActivity, formatTokens } from
 import type { PromptHistoryRow, SessionHistorySummary } from '../history/types.ts';
 import { formatCompactTime, formatDate, formatTime, formatTimeRange, sameLocalDate } from './time-range.ts';
 
-export type HistorySelection = {
-  kind: 'prompt';
+export type PromptSelection = {
   sessionPath: string;
   rowIndex: number;
   userEntryId: string;
 };
 
-export type MeterThemeLike = Pick<Theme, 'fg' | 'bg' | 'bold' | 'underline'>;
+export type MeterTheme = Pick<Theme, 'fg' | 'bg' | 'bold' | 'underline'>;
 
-function themeFg(theme: MeterThemeLike | undefined, role: ThemeColor, text: string): string {
+function themeFg(theme: MeterTheme | undefined, role: ThemeColor, text: string): string {
   try { return theme?.fg?.(role, text) ?? text; } catch { return text; }
 }
 
-function themeBg(theme: MeterThemeLike | undefined, role: ThemeBg, text: string): string {
+function themeBg(theme: MeterTheme | undefined, role: ThemeBg, text: string): string {
   try { return theme?.bg?.(role, text) ?? text; } catch { return text; }
 }
 
-function themeBold(theme: MeterThemeLike | undefined, text: string): string {
+function themeBold(theme: MeterTheme | undefined, text: string): string {
   try { return theme?.bold?.(text) ?? text; } catch { return text; }
 }
 
@@ -33,7 +32,7 @@ function padToWidth(text: string, width: number): string {
 function selectedPromptLine(
   prompt: string,
   width: number,
-  theme: MeterThemeLike | undefined,
+  theme: MeterTheme | undefined,
 ): string {
   const bodyWidth = Math.max(1, width - 6);
   const body = truncateToWidth(prompt, bodyWidth, '…');
@@ -50,9 +49,9 @@ export interface RenderHistoryOptions {
   month: string;
   canGoForward?: boolean;
   sessions: SessionHistorySummary[];
-  selected?: HistorySelection;
+  selected?: PromptSelection;
   width: number;
-  theme?: MeterThemeLike;
+  theme?: MeterTheme;
 }
 
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -78,9 +77,9 @@ function formatPromptRange(row: PromptHistoryRow, compact = false): string {
   if (row.startedAt === undefined && row.endedAt === undefined) return '—';
   if (row.startedAt === undefined) return `—–${compact ? formatCompactTime(row.endedAt!) : formatTime(row.endedAt!)}`;
   if (row.endedAt === undefined) return compact ? formatCompactTime(row.startedAt) : formatTime(row.startedAt);
-  const a = new Date(row.startedAt);
-  const b = new Date(row.endedAt);
-  if (!sameLocalDate(a, b)) return compact ? `${formatDate(row.startedAt)}→${formatDate(row.endedAt)}` : `${formatDate(row.startedAt)} · ${formatTime(row.startedAt)} → ${formatDate(row.endedAt)} · ${formatTime(row.endedAt)}`;
+  const start = new Date(row.startedAt);
+  const end = new Date(row.endedAt);
+  if (!sameLocalDate(start, end)) return compact ? `${formatDate(row.startedAt)}→${formatDate(row.endedAt)}` : `${formatDate(row.startedAt)} · ${formatTime(row.startedAt)} → ${formatDate(row.endedAt)} · ${formatTime(row.endedAt)}`;
   return compact
     ? `${formatCompactTime(row.startedAt)}–${formatCompactTime(row.endedAt)}`
     : formatTimeRange(row.startedAt, row.endedAt);
@@ -147,7 +146,7 @@ function renderPrompt(
   row: PromptHistoryRow,
   selected: boolean,
   width: number,
-  theme?: MeterThemeLike,
+  theme?: MeterTheme,
 ): string[] {
   const prompt = normalizedPrompt(row);
   const promptLine = selected
@@ -160,15 +159,15 @@ function renderPrompt(
 
 function sessionTotal(summary: SessionHistorySummary): string {
   const duration = summary.durationMs === undefined ? '—' : `${summary.durationApproximate ? '≈' : ''}${formatDuration(summary.durationMs)}`;
-  const k = summary.totalsKnown;
+  const fields = summary.totalsKnown;
   const usage = [
-    `↑${k?.input === false ? '—' : formatTokens(summary.totals.input)}`,
-    `↓${k?.output === false ? '—' : formatTokens(summary.totals.output)}`,
-    `R${k?.cacheRead === false ? '—' : formatTokens(summary.totals.cacheRead)}`,
+    `↑${fields?.input === false ? '—' : formatTokens(summary.totals.input)}`,
+    `↓${fields?.output === false ? '—' : formatTokens(summary.totals.output)}`,
+    `R${fields?.cacheRead === false ? '—' : formatTokens(summary.totals.cacheRead)}`,
   ];
-  if (k?.cacheWrite === false) usage.push('W—');
+  if (fields?.cacheWrite === false) usage.push('W—');
   else if (summary.totals.cacheWrite > 0) usage.push(`W${formatTokens(summary.totals.cacheWrite)}`);
-  const cost = k?.cost === false ? '$—' : formatCost(summary.totals.cost, summary.totals.costFromProvider);
+  const cost = fields?.cost === false ? '$—' : formatCost(summary.totals.cost, summary.totals.costFromProvider);
   return `${duration} · ${usage.join(' ')} · ${cost}`;
 }
 

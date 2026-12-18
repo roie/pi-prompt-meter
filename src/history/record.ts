@@ -1,8 +1,8 @@
-import type { BillingKind, MeterHistoryOutcome, MeterHistoryRecordV1 } from './types.ts';
+import type { BillingMethod, MeterHistoryOutcome, MeterHistoryRecordV1 } from './types.ts';
 
 export const METER_ENTRY_TYPE = 'pi-prompt-meter/v1';
 
-const BILLING = new Set<BillingKind>(['subscription', 'metered', 'unknown']);
+const BILLING = new Set<BillingMethod>(['subscription', 'metered', 'unknown']);
 const OUTCOMES = new Set<MeterHistoryOutcome>(['completed', 'canceled', 'error']);
 
 function isNonNegativeFinite(value: unknown): value is number {
@@ -30,7 +30,7 @@ export function parseMeterHistoryRecord(data: unknown): MeterHistoryRecordV1 | u
   if (!isOptionalNonNegativeInteger(value.toolCalls)) return undefined;
   if (!isOptionalNonNegativeInteger(value.compactions)) return undefined;
   if (value.transcript !== undefined && typeof value.transcript !== 'boolean') return undefined;
-  if (typeof value.billing !== 'string' || !BILLING.has(value.billing as BillingKind)) return undefined;
+  if (typeof value.billing !== 'string' || !BILLING.has(value.billing as BillingMethod)) return undefined;
   if (typeof value.outcome !== 'string' || !OUTCOMES.has(value.outcome as MeterHistoryOutcome)) return undefined;
 
   return {
@@ -50,7 +50,7 @@ export function parseMeterHistoryRecord(data: unknown): MeterHistoryRecordV1 | u
     ...(value.toolCalls !== undefined ? { toolCalls: value.toolCalls } : {}),
     ...(value.compactions !== undefined ? { compactions: value.compactions } : {}),
     ...(value.transcript !== undefined ? { transcript: value.transcript } : {}),
-    billing: value.billing as BillingKind,
+    billing: value.billing as BillingMethod,
     outcome: value.outcome as MeterHistoryOutcome,
   };
 }
