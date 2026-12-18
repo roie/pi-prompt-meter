@@ -12,6 +12,8 @@ export interface MeterHistoryRecordV1 {
   cacheRead: number;
   cacheWrite: number;
   cost: number;
+  costFromProvider?: boolean;
+  includesUsageEntries?: boolean;
   turns?: number;
   toolCalls?: number;
   compactions?: number;
@@ -42,6 +44,7 @@ export interface PromptHistoryRow {
   cacheRead: number;
   cacheWrite: number;
   cost: number;
+  costFromProvider?: boolean;
   turns?: number;
   toolCalls?: number;
   compactions?: number;
@@ -64,6 +67,7 @@ export interface SessionUsageTotals {
   cacheRead: number;
   cacheWrite: number;
   cost: number;
+  costFromProvider?: boolean;
 }
 
 export interface SessionHistorySummary {

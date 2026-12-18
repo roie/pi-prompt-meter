@@ -1,17 +1,7 @@
+import type { AgentActivityOutcome, SessionEntry } from '@earendil-works/pi-coding-agent';
 import type { AgentActivityCounts, UsageTotals } from './format.ts';
 
-export type PromptOutcome = 'completed' | 'aborted' | 'error';
-
-export interface UsageLike {
-  input?: number;
-  output?: number;
-  cacheRead?: number;
-  cacheWrite?: number;
-  totalTokens?: number;
-  cost?: {
-    total?: number;
-  };
-}
+export type UsageLike = Extract<SessionEntry, { type: 'usage' }>['usage'];
 
 export interface PromptMeterState {
   startedAtMs: number;
@@ -24,7 +14,7 @@ export interface PromptMeterState {
   turnIndexes: Set<number>;
   toolCallIds: Set<string>;
   compactionKeys: Set<string>;
-  outcome?: PromptOutcome;
+  outcome?: AgentActivityOutcome;
   active: boolean;
 }
 
@@ -44,13 +34,17 @@ function zeroUsage(): UsageTotals {
 }
 
 function normalizeUsage(usage?: UsageLike): UsageTotals {
+  const cost = usage?.cost;
+  const reported = cost?.totalFromProvider === true && typeof cost.total === 'number'
+    && Number.isFinite(cost.total) && cost.total >= 0;
   return {
     input: numberOrZero(usage?.input),
     output: numberOrZero(usage?.output),
     cacheRead: numberOrZero(usage?.cacheRead),
     cacheWrite: numberOrZero(usage?.cacheWrite),
     totalTokens: numberOrZero(usage?.totalTokens),
-    cost: numberOrZero(usage?.cost?.total),
+    cost: numberOrZero(cost?.total),
+    ...(reported ? { costFromProvider: true } : {}),
   };
 }
 
@@ -66,6 +60,8 @@ function hasUsage(usage: UsageTotals): boolean {
 }
 
 function addUsage(left: UsageTotals, right: UsageTotals): UsageTotals {
+  if (!hasUsage(left) && !left.costFromProvider) return { ...right };
+  if (!hasUsage(right) && !right.costFromProvider) return { ...left };
   return {
     input: left.input + right.input,
     output: left.output + right.output,
@@ -73,6 +69,7 @@ function addUsage(left: UsageTotals, right: UsageTotals): UsageTotals {
     cacheWrite: left.cacheWrite + right.cacheWrite,
     totalTokens: left.totalTokens + right.totalTokens,
     cost: left.cost + right.cost,
+    ...(left.costFromProvider && right.costFromProvider ? { costFromProvider: true } : {}),
   };
 }
 
@@ -173,7 +170,7 @@ export function addCompactionUsage(
   state.finalizedUsage = addUsage(state.finalizedUsage, normalizeUsage(usage));
 }
 
-export function setOutcome(state: PromptMeterState, outcome: PromptOutcome): void {
+export function setOutcome(state: PromptMeterState, outcome: AgentActivityOutcome): void {
   state.outcome = outcome;
 }
 

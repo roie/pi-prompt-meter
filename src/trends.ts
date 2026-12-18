@@ -229,6 +229,7 @@ export function addRowsToTrendDataset(dataset: TrendDataset, rows: Iterable<Prom
       point.known!.cacheWrite = true;
     }
     if (row.known?.cost !== false) {
+      point.costFromProvider = (!point.known!.cost || point.costFromProvider === true) && row.costFromProvider === true;
       point.cost += row.cost;
       point.known!.cost = true;
     }
@@ -260,6 +261,7 @@ export interface TrendSummaryBucket {
   cacheKnown: boolean;
   cost: number;
   costKnown: boolean;
+  costFromProvider?: boolean;
   turns?: number;
   toolCalls?: number;
   compactions?: number;
@@ -324,6 +326,7 @@ function addSummaryContribution(bucket: TrendSummaryBucket | undefined, row: Pro
     bucket.cacheKnown = true;
   }
   if (row.known?.cost !== false && Number.isFinite(row.cost) && row.cost >= 0) {
+    bucket.costFromProvider = (!bucket.costKnown || bucket.costFromProvider === true) && row.costFromProvider === true;
     bucket.cost += row.cost;
     bucket.costKnown = true;
   }

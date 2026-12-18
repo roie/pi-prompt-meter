@@ -1,20 +1,10 @@
+import type { SessionManager } from '@earendil-works/pi-coding-agent';
 import { excludeInheritedEntries, reconstructSessionHistory } from './reconstruct.ts';
 import type { PromptHistoryRow, SessionHistorySummary, SessionMeta } from './types.ts';
 
 export type MonthKey = string;
 
-interface SessionInfoLike {
-  path: string;
-  id: string;
-  created: Date;
-  modified: Date;
-  parentSessionPath?: string;
-}
-
-export interface SessionManagerSource {
-  list(cwd: string): Promise<SessionInfoLike[]>;
-  open(path: string): { getEntries(): any[] };
-}
+export type SessionManagerSource = Pick<typeof SessionManager, 'list' | 'open'>;
 
 interface CatalogSession extends SessionMeta {
   parentSessionPath?: string;
@@ -49,15 +39,6 @@ function monthBounds(key: MonthKey): { start: number; end: number } | undefined 
   const start = new Date(year, month - 1, 1).getTime();
   const end = new Date(year, month, 1).getTime() - 1;
   return { start, end };
-}
-
-async function defaultSource(): Promise<SessionManagerSource> {
-  const moduleName = '@earendil-works/pi-coding-agent';
-  const mod = await import(moduleName) as any;
-  return {
-    list: (cwd: string) => mod.SessionManager.list(cwd),
-    open: (path: string) => mod.SessionManager.open(path),
-  };
 }
 
 function headerOnly(summary: SessionHistorySummary): SessionHistorySummary {
@@ -124,10 +105,10 @@ export class ProjectHistoryCatalog {
 
   private reconstruct(meta: CatalogSession, projectOnly = false): SessionHistorySummary {
     const manager = this.source.open(meta.path);
-    let entries = manager.getEntries();
+    const entries = manager.getEntries();
     if (projectOnly && meta.parentSessionPath && this.byPath.has(meta.parentSessionPath)) {
       const parent = this.source.open(meta.parentSessionPath);
-      entries = excludeInheritedEntries(entries, parent.getEntries());
+      return reconstructSessionHistory(excludeInheritedEntries(entries, parent.getEntries()), meta);
     }
     return reconstructSessionHistory(entries, meta);
   }
@@ -238,7 +219,7 @@ export async function listProjectHistory(
   cwd: string,
   source?: SessionManagerSource,
 ): Promise<ProjectHistoryCatalog> {
-  const resolvedSource = source ?? await defaultSource();
+  const resolvedSource = source ?? (await import('@earendil-works/pi-coding-agent')).SessionManager;
   const infos = await resolvedSource.list(cwd);
   const sessions = infos.map((info): CatalogSession => ({
     id: info.id,

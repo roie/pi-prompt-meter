@@ -82,6 +82,20 @@ test('finalized usage accumulates across messages including cache writes and cos
   });
 });
 
+test('only fully provider-reported costs keep their marker through streaming and compaction', () => {
+  const state = createPromptMeter(0);
+  const reported = { input: 10, cost: { total: 0.25, totalFromProvider: true } };
+  setStreamingUsage(state, 'assistant:1', reported);
+  assert.equal(snapshotTotals(state).costFromProvider, true);
+  finalizeMessageUsage(state, 'assistant:1', reported);
+  finalizeMessageUsage(state, 'tool:1');
+  assert.equal(snapshotTotals(state).costFromProvider, true);
+  addCompactionUsage(state, 'compaction:1', usage(5, 1, 0, 0, 0.01));
+  finalizeMessageUsage(state, 'assistant:2', reported);
+  assert.equal(snapshotTotals(state).cost, 0.51);
+  assert.ok(!snapshotTotals(state).costFromProvider);
+});
+
 test('one and multiple UI pauses are excluded from active elapsed time', () => {
   const state = createPromptMeter(1_000);
   pausePromptMeter(state, 4_000);

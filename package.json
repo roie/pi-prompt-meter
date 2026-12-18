@@ -1,6 +1,6 @@
 {
   "name": "pi-prompt-meter",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A tiny Pi extension that shows how much time and model usage each prompt consumes.",
   "type": "module",
   "license": "MIT",
@@ -31,12 +31,12 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": ">=1.0.0",
-    "@earendil-works/pi-tui": ">=1.0.0"
+    "@earendil-works/pi-coding-agent": ">=1.10.0",
+    "@earendil-works/pi-tui": ">=1.10.0"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "^1.0.0",
-    "@earendil-works/pi-tui": "^1.0.0",
+    "@earendil-works/pi-coding-agent": "^1.10.0",
+    "@earendil-works/pi-tui": "^1.10.0",
     "@types/node": "^22.0.0",
     "typescript": "^5.9.0"
   },

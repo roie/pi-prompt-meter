@@ -1,3 +1,4 @@
+import type { Theme, ThemeBg, ThemeColor } from '@earendil-works/pi-coding-agent';
 import { truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
 import { formatCost, formatDuration, formatOptionalActivity, formatTokens } from '../format.ts';
 import type { PromptHistoryRow, SessionHistorySummary } from '../history/types.ts';
@@ -10,18 +11,13 @@ export type HistorySelection = {
   userEntryId: string;
 };
 
-export interface MeterThemeLike {
-  fg?(role: string, text: string): string;
-  bg?(role: string, text: string): string;
-  bold?(text: string): string;
-  underline?(text: string): string;
-}
+export type MeterThemeLike = Pick<Theme, 'fg' | 'bg' | 'bold' | 'underline'>;
 
-function themeFg(theme: MeterThemeLike | undefined, role: string, text: string): string {
+function themeFg(theme: MeterThemeLike | undefined, role: ThemeColor, text: string): string {
   try { return theme?.fg?.(role, text) ?? text; } catch { return text; }
 }
 
-function themeBg(theme: MeterThemeLike | undefined, role: string, text: string): string {
+function themeBg(theme: MeterThemeLike | undefined, role: ThemeBg, text: string): string {
   try { return theme?.bg?.(role, text) ?? text; } catch { return text; }
 }
 
@@ -108,7 +104,7 @@ function metricToken(row: PromptHistoryRow, field: 'input' | 'output' | 'cacheRe
 }
 
 function metricCost(row: PromptHistoryRow): string {
-  return known(row, 'cost') ? formatCost(row.cost) : '$—';
+  return known(row, 'cost') ? formatCost(row.cost, row.costFromProvider) : '$—';
 }
 
 function normalizedPrompt(row: PromptHistoryRow): string {
@@ -172,7 +168,7 @@ function sessionTotal(summary: SessionHistorySummary): string {
   ];
   if (k?.cacheWrite === false) usage.push('W—');
   else if (summary.totals.cacheWrite > 0) usage.push(`W${formatTokens(summary.totals.cacheWrite)}`);
-  const cost = k?.cost === false ? '$—' : formatCost(summary.totals.cost);
+  const cost = k?.cost === false ? '$—' : formatCost(summary.totals.cost, summary.totals.costFromProvider);
   return `${duration} · ${usage.join(' ')} · ${cost}`;
 }
 

@@ -1,3 +1,4 @@
+import type { ThemeColor } from '@earendil-works/pi-coding-agent';
 import { matchesKey, truncateToWidth, type Component, type TUI } from '@earendil-works/pi-tui';
 import type { ProjectHistoryCatalog } from '../history/catalog.ts';
 import { monthKeyFromMs } from '../history/catalog.ts';
@@ -29,7 +30,7 @@ interface CatalogLike {
   warnings?: Array<{ sessionPath: string; message: string }>;
 }
 
-function themeFg(theme: MeterThemeLike, role: string, value: string): string {
+function themeFg(theme: MeterThemeLike, role: ThemeColor, value: string): string {
   try { return theme.fg?.(role, value) ?? value; } catch { return value; }
 }
 

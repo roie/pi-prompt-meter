@@ -1,3 +1,4 @@
+import type { SessionEntry } from '@earendil-works/pi-coding-agent';
 import { METER_ENTRY_TYPE, parseMeterHistoryRecord } from './record.ts';
 import type {
   MeterHistoryOutcome,
@@ -8,33 +9,15 @@ import type {
   SessionUsageTotals,
   UsageKnown,
 } from './types.ts';
+import type { UsageLike } from '../state.ts';
 
-interface UsageLike {
-  input?: number;
-  output?: number;
-  cacheRead?: number;
-  cacheWrite?: number;
-  cost?: { total?: number };
-}
+type SessionEntryLike = SessionEntry | (Pick<SessionEntry, 'id' | 'parentId' | 'timestamp'> & { type: 'inherited' });
 
-interface SessionEntryLike {
-  type: string;
-  id: string;
-  parentId: string | null;
-  timestamp: string;
-  customType?: string;
-  data?: unknown;
-  usage?: UsageLike;
-  message?: {
-    role?: string;
-    content?: unknown;
-    usage?: UsageLike;
-    stopReason?: string;
-  };
+export function isStandaloneUsage(entry: SessionEntryLike): entry is Extract<SessionEntry, { type: 'usage' }> {
+  return entry.type === 'usage' && !!entry.kind && entry.kind !== 'cache_warm' && !!entry.usage;
 }
 
 interface LegacyAccumulator {
-  user: SessionEntryLike;
   prompt: string;
   startedAt?: number;
   endedAt?: number;
@@ -43,13 +26,10 @@ interface LegacyAccumulator {
   cacheRead: number;
   cacheWrite: number;
   cost: number;
+  costFromProvider?: boolean;
   outcome?: MeterHistoryOutcome;
   latestAssistantOrder: number;
   known: UsageKnown;
-}
-
-function finiteNonNegative(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
 function timestampMs(value: unknown): number | undefined {
@@ -58,19 +38,21 @@ function timestampMs(value: unknown): number | undefined {
   return Number.isFinite(ms) ? ms : undefined;
 }
 
-function addUsage(target: LegacyAccumulator, usage?: UsageLike): void {
+function addUsage(target: SessionUsageTotals & { known?: UsageKnown }, usage?: UsageLike): void {
   const fields = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
   for (const field of fields) {
     const value = usage?.[field];
     if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
       target[field] += value;
-      target.known[field] = true;
+      if (target.known) target.known[field] = true;
     }
   }
   const cost = usage?.cost?.total;
   if (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0) {
+    target.costFromProvider = (target.known?.cost === false || target.costFromProvider === true)
+      && usage?.cost?.totalFromProvider === true;
     target.cost += cost;
-    target.known.cost = true;
+    if (target.known) target.known.cost = true;
   }
 }
 
@@ -109,6 +91,7 @@ function exactRow(record: MeterHistoryRecordV1, meta: SessionMeta): PromptHistor
     cacheRead: record.cacheRead,
     cacheWrite: record.cacheWrite,
     cost: record.cost,
+    ...(record.costFromProvider ? { costFromProvider: true } : {}),
     ...(record.turns !== undefined ? { turns: record.turns } : {}),
     ...(record.toolCalls !== undefined ? { toolCalls: record.toolCalls } : {}),
     ...(record.compactions !== undefined ? { compactions: record.compactions } : {}),
@@ -132,8 +115,8 @@ export function excludeInheritedEntries(
 
   for (const entry of entries) {
     if (copied.has(entry.id)) continue;
-    const role = entry.message?.role;
-    if (role !== 'assistant' && role !== 'toolResult' && entry.type !== 'compaction') continue;
+    const role = entry.type === 'message' ? entry.message?.role : undefined;
+    if (role !== 'assistant' && role !== 'toolResult' && entry.type !== 'compaction' && !isStandaloneUsage(entry)) continue;
     let ancestor: SessionEntryLike | undefined = entry;
     let boundary: string | undefined;
     const seen = new Set<string>();
@@ -192,11 +175,13 @@ export function reconstructSessionHistory(
   const exactByUser = new Map<string, MeterHistoryRecordV1>();
   const coveredUsers = new Set<string>();
   const coveredEntries = new Set<string>();
+  const afterSettlement = new Set<string>();
   for (const entry of entries) {
     if (entry.type !== 'custom' || entry.customType !== METER_ENTRY_TYPE) continue;
     const parsed = parseMeterHistoryRecord(entry.data);
     if (!parsed) continue;
     exactByUser.set(parsed.userEntryId, parsed);
+    afterSettlement.add(entry.id);
 
     // A settled meter covers its ancestor path, including steering and follow-ups.
     const path: SessionEntryLike[] = [];
@@ -209,6 +194,7 @@ export function reconstructSessionHistory(
         coveredEntries.add(entry.id);
         for (const covered of path) {
           coveredEntries.add(covered.id);
+          if (!parsed.includesUsageEntries && isStandaloneUsage(covered)) addUsage(parsed, covered.usage);
           if (covered.type === 'message' && covered.message?.role === 'user') {
             coveredUsers.add(covered.id);
           }
@@ -223,7 +209,6 @@ export function reconstructSessionHistory(
   for (const entry of entries) {
     if (entry.type !== 'message' || entry.message?.role !== 'user') continue;
     legacy.set(entry.id, {
-      user: entry,
       prompt: promptText(entry.message.content),
       startedAt: timestampMs(entry.timestamp),
       input: 0,
@@ -239,14 +224,20 @@ export function reconstructSessionHistory(
   const uncoveredUsers = new Set<string>();
   entries.forEach((entry, order) => {
     if (coveredEntries.has(entry.id)) return;
+    const message = entry.type === 'message' ? entry.message : undefined;
+    if (entry.parentId && afterSettlement.has(entry.parentId) && message?.role !== 'user') {
+      afterSettlement.add(entry.id);
+      if (isStandaloneUsage(entry)) return;
+    }
     const userId = nearestUser(entry);
     if (!userId) return;
     const target = legacy.get(userId);
     if (!target) return;
 
-    const role = entry.type === 'message' ? entry.message?.role : undefined;
-    const relevant = role === 'assistant' || role === 'toolResult' || entry.type === 'compaction';
-    if (!relevant) return;
+    let usage: UsageLike | undefined;
+    if (message?.role === 'assistant' || message?.role === 'toolResult') usage = message.usage;
+    else if (entry.type === 'compaction' || isStandaloneUsage(entry)) usage = entry.usage;
+    else return;
 
     if (!uncoveredUsers.has(userId) && coveredUsers.has(userId)) {
       // Additional time starts at the covered boundary, not the already-metered start.
@@ -265,12 +256,11 @@ export function reconstructSessionHistory(
     const at = timestampMs(entry.timestamp);
     if (at !== undefined && (target.endedAt === undefined || at > target.endedAt)) target.endedAt = at;
 
-    if (role === 'assistant' || role === 'toolResult') addUsage(target, entry.message?.usage);
-    else if (entry.type === 'compaction') addUsage(target, entry.usage);
+    addUsage(target, usage);
 
-    if (role === 'assistant' && order >= target.latestAssistantOrder) {
+    if (message?.role === 'assistant' && order >= target.latestAssistantOrder) {
       target.latestAssistantOrder = order;
-      target.outcome = outcomeFromStopReason(entry.message?.stopReason);
+      target.outcome = outcomeFromStopReason(message.stopReason);
     }
   });
 
@@ -297,6 +287,7 @@ export function reconstructSessionHistory(
       cacheRead: acc.cacheRead,
       cacheWrite: acc.cacheWrite,
       cost: acc.cost,
+      ...(acc.costFromProvider ? { costFromProvider: true } : {}),
       billing: 'unknown',
       outcome: acc.outcome,
       exact: false,
@@ -312,6 +303,7 @@ export function reconstructSessionHistory(
 
   const totals: SessionUsageTotals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
   const totalsKnown: UsageKnown = { input: true, output: true, cacheRead: true, cacheWrite: true, cost: true };
+  if (rows.length && rows.every(row => row.costFromProvider)) totals.costFromProvider = true;
   let startedAt: number | undefined;
   let endedAt: number | undefined;
   let knownDuration = 0;

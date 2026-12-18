@@ -1,30 +1,22 @@
+import type { ExtensionCommandContext } from '@earendil-works/pi-coding-agent';
+
 export interface HistoryNavigationTarget {
   sessionPath: string;
   userEntryId: string;
 }
 
-interface NavigationContext {
-  ui?: { notify?(message: string, type?: 'info' | 'warning' | 'error'): void };
-  sessionManager: { getSessionFile(): string | undefined };
-  navigateTree(entryId: string): Promise<{ cancelled: boolean }>;
-  switchSession(
-    sessionPath: string,
-    options?: { withSession?: (ctx: NavigationContext) => Promise<void> },
-  ): Promise<{ cancelled: boolean }>;
-}
-
 export type NavigationResult = 'navigated' | 'unavailable' | 'cancelled';
 
-function warnUnavailable(ctx: NavigationContext): void {
+function warnUnavailable(ctx: ExtensionCommandContext): void {
   try {
-    ctx.ui?.notify?.('Prompt location is unavailable', 'warning');
+    ctx.ui.notify('Prompt location is unavailable', 'warning');
   } catch {
     // Navigation notices are best-effort.
   }
 }
 
 export async function navigateToHistoryPrompt(
-  ctx: NavigationContext,
+  ctx: ExtensionCommandContext,
   target: HistoryNavigationTarget,
 ): Promise<NavigationResult> {
   try {

@@ -1,3 +1,4 @@
+import type { ThemeColor } from '@earendil-works/pi-coding-agent';
 import { truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
 import { formatCost, formatDuration, formatOptionalActivity, formatTokens } from '../format.ts';
 import {
@@ -11,7 +12,7 @@ import type { MeterThemeLike } from './render-history.ts';
 const RANGES: TrendRange[] = ['7d', '30d', '3mo', '6mo', '1y', 'all'];
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
-function themeFg(theme: MeterThemeLike | undefined, role: string, text: string): string {
+function themeFg(theme: MeterThemeLike | undefined, role: ThemeColor, text: string): string {
   try { return theme?.fg?.(role, text) ?? text; } catch { return text; }
 }
 
@@ -83,7 +84,7 @@ function tokenValue(
 
 function costValue(bucket: TrendSummaryBucket): string {
   if (!bucket.hasActivity) return '$0.000';
-  return bucket.costKnown ? formatCost(bucket.cost) : '$—';
+  return bucket.costKnown ? formatCost(bucket.cost, bucket.costFromProvider) : '$—';
 }
 
 function padRight(text: string, width: number): string {

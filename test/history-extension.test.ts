@@ -76,10 +76,11 @@ function context(entries: any[] = [], subscription: boolean | 'unknown' = true) 
     mode: 'tui',
     cwd: '/project',
     sessionManager: {
-      getEntries: () => entries,
+      getLeafId: () => entries.at(-1)?.id ?? null,
+      getEntry: (id: string) => entries.find(entry => entry.id === id),
       getSessionFile: () => '/current',
     },
-    model: { provider: 'x', id: 'm' },
+    model: subscription === 'unknown' ? undefined : { provider: 'x', id: 'm' },
     modelRegistry,
     waitForIdle: async () => {},
     navigateTree: async () => ({ cancelled: false }),
@@ -120,7 +121,7 @@ async function beginPrompt(
   id = 'u1',
 ) {
   const user = { role: 'user', content: prompt, timestamp: 1 };
-  await pi.emit('before_agent_start', { type: 'before_agent_start', prompt }, ctx);
+  await pi.emit('before_agent_start', { type: 'before_agent_start', messageType: 'user', prompt }, ctx);
   await pi.emit('message_start', { type: 'message_start', message: user }, ctx);
   entries.push({ type: 'message', id, message: user });
 }

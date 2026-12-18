@@ -7,6 +7,7 @@ export interface UsageTotals {
   cacheWrite: number;
   totalTokens: number;
   cost: number;
+  costFromProvider?: boolean;
 }
 
 export interface AgentActivityCounts {
@@ -38,8 +39,8 @@ export function formatDuration(ms: number): string {
   return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-export function formatCost(value: number): string {
-  return `$${finiteNonNegative(value).toFixed(3)}`;
+export function formatCost(value: number, fromProvider = false): string {
+  return `$${finiteNonNegative(value).toFixed(3)}${fromProvider ? '✓' : ''}`;
 }
 
 export function formatActivity(activity: AgentActivityCounts): string {
@@ -75,6 +76,6 @@ export function formatMeter(
   if (timeRange && label !== 'Working') parts.push(timeRange);
   parts.push(formatDuration(elapsedMs), tokens.join(' '));
   if (activity) parts.push(formatActivity(activity));
-  parts.push(`${formatCost(usage.cost)}${subscription ? ' (sub)' : ''}`);
+  parts.push(`${formatCost(usage.cost, usage.costFromProvider)}${subscription ? ' (sub)' : ''}`);
   return parts.join(' · ');
 }

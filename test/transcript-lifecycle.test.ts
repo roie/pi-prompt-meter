@@ -23,6 +23,7 @@ function harness() {
   };
   const pi = {
     on: (name: string, fn: any) => { handlers.set(name, fn); return () => {}; },
+    registerCommand() {},
     registerEntryRenderer: (type: string, renderer: any) => { renderers.set(type, renderer); },
     appendEntry: (customType: string, data: any) => {
       if (failure === 'before') throw new Error('disk unavailable');
@@ -33,7 +34,10 @@ function harness() {
     },
   };
   const ctx: any = {
-    sessionManager: { getEntries: () => entries },
+    sessionManager: {
+      getLeafId: () => entries.at(-1)?.id ?? null,
+      getEntry: (id: string) => entries.find(entry => entry.id === id),
+    },
     modelRegistry: {},
     ui: {
       setWorkingMessage: (text?: string) => { working = text; },
@@ -52,7 +56,7 @@ function harness() {
     entries.splice(0, entries.length, ...JSON.parse(JSON.stringify(entries)));
     entries.forEach(render); // Pi rebuild clears its container, then renders the branch
   };
-  const emit = async (name: string, event: any) => { await handlers.get(name)?.(event, ctx); };
+  const emit = async (name: string, event: any) => { await handlers.get(name)?.(name === 'before_agent_start' ? { messageType: 'user', ...event } : event, ctx); };
   const begin = async () => {
     await emit('before_agent_start', { prompt: 'hello' });
     const message = { role: 'user' };

@@ -7,6 +7,7 @@ import { renderMeterHistoryEntry } from '../src/ui/render-meter-entry.ts';
 class FakePi {
   handlers = new Map<string, Array<(event: any, ctx: any) => unknown>>();
   appended: any[] = [];
+  registerCommand() {}
   registerEntryRenderer() {}
   appendEntry(_type: string, data: any) { this.appended.push(data); }
 
@@ -22,7 +23,7 @@ class FakePi {
 
   async emit(name: string, event: any, ctx: any): Promise<void> {
     for (const handler of this.handlers.get(name) ?? []) {
-      await handler(event, ctx);
+      await handler(name === 'before_agent_start' ? { messageType: 'user', ...event } : event, ctx);
     }
   }
 }
@@ -77,7 +78,11 @@ function createContext(subscription = false) {
   const ui = createUI();
   return {
     ui,
-    sessionManager: { getEntries: () => [{ type: 'message', id: 'u1', message: userMessage }] },
+    sessionManager: {
+      leaf: null as string | null,
+      getLeafId() { return this.leaf; },
+      getEntry(id: string) { return { type: 'message', id, parentId: null, message: userMessage }; },
+    },
     model: { provider: 'openai-codex', id: 'gpt-5.6-sol' },
     modelRegistry: {
       isUsingOAuth: () => subscription,
@@ -113,6 +118,7 @@ function setup(subscription = false) {
   registerPromptMeter(pi, clock);
   pi.on('before_agent_start', async () => {
     await pi.emit('message_start', { type: 'message_start', message: userMessage }, ctx);
+    ctx.sessionManager.leaf = `u${pi.appended.length + 1}`;
   });
   Object.assign(ctx, { pi });
   return { pi, clock, ctx };

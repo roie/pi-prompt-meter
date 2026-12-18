@@ -72,6 +72,7 @@ for (const delivery of ['steering', 'queued follow-up']) {
     let now = startedAt;
     const pi = {
       on(name: string, handler: (event: any, ctx: any) => unknown) { handlers.set(name, handler); return () => {}; },
+      registerCommand() {},
       registerEntryRenderer() {},
       appendEntry(type: string, data: unknown) { manager.appendCustomEntry(type, data); },
     };
@@ -95,7 +96,7 @@ for (const delivery of ['steering', 'queued follow-up']) {
       manager.appendMessage(message);
       await emit('message_end', { message });
     };
-    await emit('before_agent_start', { prompt: 'First' });
+    await emit('before_agent_start', { messageType: 'user', prompt: 'First' });
     await user('First');
     now += 1_000;
     await assistant(10, delivery === 'steering' ? 'toolUse' : 'stop');
@@ -123,7 +124,7 @@ for (const delivery of ['steering', 'queued follow-up']) {
     assert.equal(trend.time, 4_000);
 
     now += 1_000;
-    await emit('before_agent_start', { prompt: 'Next' });
+    await emit('before_agent_start', { messageType: 'user', prompt: 'Next' });
     await user('Next');
     now += 1_000;
     await assistant(5, 'stop');

@@ -1,12 +1,9 @@
+import type { Theme } from '@earendil-works/pi-coding-agent';
 import { Text, type Component } from '@earendil-works/pi-tui';
 import { formatMeter, type AgentActivityCounts, type MeterLabel, type UsageTotals } from '../format.ts';
 import { parseMeterHistoryRecord } from '../history/record.ts';
 import type { MeterHistoryOutcome, MeterHistoryRecordV1 } from '../history/types.ts';
 import { formatTimeRange } from './time-range.ts';
-
-export interface EntryThemeLike {
-  fg(role: string, text: string): string;
-}
 
 function labelForOutcome(outcome: MeterHistoryOutcome): MeterLabel {
   if (outcome === 'canceled') return 'Canceled';
@@ -44,6 +41,7 @@ export function formatMeterHistoryEntry(data: unknown): { label: MeterLabel; tex
     cacheWrite: record.cacheWrite,
     totalTokens: record.input + record.output + record.cacheRead + record.cacheWrite,
     cost: record.cost,
+    costFromProvider: record.costFromProvider,
   };
   return {
     label,
@@ -58,7 +56,7 @@ export function formatMeterHistoryEntry(data: unknown): { label: MeterLabel; tex
   };
 }
 
-export function renderMeterHistoryEntry(data: unknown, theme: EntryThemeLike): Component | undefined {
+export function renderMeterHistoryEntry(data: unknown, theme: Pick<Theme, 'fg'>): Component | undefined {
   const formatted = formatMeterHistoryEntry(data);
   if (!formatted) return undefined;
 

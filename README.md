@@ -40,9 +40,12 @@ If Pi is already running:
 | `↻` | Pi turns (one LLM turn plus its tool executions) |
 | `TC` | Tool executions, including nested tool calls |
 | `Cmp` | Compactions during the prompt |
-| `$` | Estimated cost |
+| `$` | Estimated cost, or a mix of estimated and provider-reported costs |
+| `$0.004✓` | The provider reported every cost in this total |
 
 Each prompt starts a live meter. Its final row stays in the transcript after another prompt or `/reload`, without adding to LLM context. Older records appear only in `/meter`.
+
+The meter includes usage that extensions report with `pi.appendUsage()` during a prompt, such as subagent work. It skips cache warming. Runs that extensions start with a custom message do not start a prompt meter.
 
 ## History
 
@@ -57,9 +60,11 @@ History shows the same prompt metrics as the transcript, grouped by session. Lef
 
 Trends totals time, tokens, cache reads, counters, and cost by date, with activity bars based on elapsed time. A counter total shows `—` if any prompt lacks that count. Left/right changes the range: `7d`/`30d` for days, `3mo`/`6mo` for weeks, and `1y`/`All` for months. Tab switches views, and Esc closes `/meter`.
 
+History and Trends include extension usage from older sessions without changing the saved transcript. Trends counts entries copied into a fork only once. If an extension also saves a subagent as a separate session in the same project, Trends can count that work twice. Pi's usage record does not identify the child session.
+
 ## Requirements
 
-- Pi `>= 1.0.0`
+- Pi `>= 1.10.0`
 - Node.js `>= 22.19.0`
 
 ## License

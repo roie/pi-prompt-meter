@@ -44,6 +44,8 @@ export function parseMeterHistoryRecord(data: unknown): MeterHistoryRecordV1 | u
     cacheRead: value.cacheRead,
     cacheWrite: value.cacheWrite,
     cost: value.cost,
+    ...(value.costFromProvider === true ? { costFromProvider: true } : {}),
+    ...(value.includesUsageEntries === true ? { includesUsageEntries: true } : {}),
     ...(value.turns !== undefined ? { turns: value.turns } : {}),
     ...(value.toolCalls !== undefined ? { toolCalls: value.toolCalls } : {}),
     ...(value.compactions !== undefined ? { compactions: value.compactions } : {}),

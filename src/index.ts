@@ -1,9 +1,11 @@
+import type { AgentActivityOutcome, ExtensionAPI, ExtensionContext, MessageStartEvent } from '@earendil-works/pi-coding-agent';
 import { listProjectHistory } from './history/catalog.ts';
 import { navigateToHistoryPrompt } from './navigation.ts';
 import { MeterView, type MeterViewResult } from './ui/meter-view.ts';
 import { renderMeterHistoryEntry } from './ui/render-meter-entry.ts';
+import { isStandaloneUsage } from './history/reconstruct.ts';
 import { METER_ENTRY_TYPE } from './history/record.ts';
-import type { BillingKind, MeterHistoryOutcome } from './history/types.ts';
+import type { BillingKind, MeterHistoryOutcome, MeterHistoryRecordV1 } from './history/types.ts';
 import { formatMeter } from './format.ts';
 import {
   activeElapsedMs,
@@ -19,110 +21,12 @@ import {
   snapshotActivity,
   snapshotTotals,
   type PromptMeterState,
-  type PromptOutcome,
-  type UsageLike,
 } from './state.ts';
 
 const STATUS_KEY = 'pi-prompt-meter';
 const TICK_MS = 1_000;
 
-interface ModelLike {
-  provider: string;
-  id?: string;
-}
-
-export interface PromptMeterContext {
-  sessionManager: {
-    getEntries(): Array<{ type: string; id: string; message?: MessageLike }>;
-    getSessionFile?(): string | undefined;
-  };
-  ui: {
-    theme?: {
-      fg(role: string, text: string): string;
-    };
-    setStatus(key: string, text: string | undefined): void;
-    setWorkingMessage(message?: string): void;
-    setWidget(
-      key: string,
-      content: string[] | undefined,
-      options?: { placement?: 'aboveEditor' | 'belowEditor' },
-    ): void;
-    notify?(message: string, type?: 'info' | 'warning' | 'error'): void;
-    custom?<T>(factory: (tui: any, theme: any, keybindings: any, done: (result: T) => void) => any | Promise<any>): Promise<T>;
-  };
-  model?: ModelLike;
-  modelRegistry: {
-    isUsingOAuth?(model: ModelLike): boolean;
-    isUsingSubscription?(model: ModelLike): boolean;
-  };
-}
-
-interface MessageLike {
-  role: string;
-  usage?: UsageLike;
-  toolCallId?: string;
-  timestamp?: number;
-  stopReason?: string;
-}
-
-interface PromptMeterEventMap {
-  session_start: { type: 'session_start'; reason?: string };
-  session_shutdown: { type: 'session_shutdown'; reason?: string };
-  before_agent_start: { type: 'before_agent_start'; prompt?: string; images?: readonly unknown[] };
-  agent_start: { type: 'agent_start' };
-  turn_start: { type: 'turn_start'; turnIndex: number; timestamp: number };
-  tool_execution_start: {
-    type: 'tool_execution_start';
-    toolCallId: string;
-    toolName: string;
-    args?: unknown;
-    parentToolCallId?: string;
-  };
-  message_start: { type: 'message_start'; message: MessageLike };
-  message_update: { type: 'message_update'; message: MessageLike };
-  message_end: { type: 'message_end'; message: MessageLike };
-  session_compact: {
-    type: 'session_compact';
-    compactionEntry: { id: string; usage?: UsageLike };
-  };
-  ui_prompt_start: { type: 'ui_prompt_start' };
-  ui_prompt_end: { type: 'ui_prompt_end' };
-  agent_before_settle: { type: 'agent_before_settle'; outcome: PromptOutcome };
-  agent_settled: { type: 'agent_settled'; aborted?: boolean };
-}
-
-export interface PromptMeterExtensionAPI {
-  appendEntry(customType: string, data?: unknown): void;
-  registerEntryRenderer?(
-    customType: string,
-    renderer: (
-      entry: { data?: unknown },
-      options: { expanded: boolean },
-      theme: { fg(role: string, text: string): string },
-    ) => unknown,
-  ): void;
-  registerCommand?(name: string, command: { description: string; handler: (args: string, ctx: PromptMeterCommandContext) => unknown }): void;
-  on<K extends keyof PromptMeterEventMap>(
-    name: K,
-    handler: (event: PromptMeterEventMap[K], ctx: PromptMeterContext) => unknown,
-  ): () => void;
-}
-
-export interface PromptMeterCommandContext extends PromptMeterContext {
-  mode: string;
-  cwd: string;
-  waitForIdle(): Promise<void>;
-  navigateTree(entryId: string): Promise<{ cancelled: boolean }>;
-  switchSession(
-    sessionPath: string,
-    options?: { withSession?: (ctx: PromptMeterCommandContext) => Promise<void> },
-  ): Promise<{ cancelled: boolean }>;
-  sessionManager: PromptMeterContext['sessionManager'] & { getSessionFile(): string | undefined };
-  ui: PromptMeterContext['ui'] & {
-    notify(message: string, type?: 'info' | 'warning' | 'error'): void;
-    custom<T>(factory: (tui: any, theme: any, keybindings: any, done: (result: T) => void) => any | Promise<any>): Promise<T>;
-  };
-}
+type AssistantMessage = Extract<MessageStartEvent['message'], { role: 'assistant' }>;
 
 export interface PromptMeterServices {
   listProjectHistory: typeof listProjectHistory;
@@ -148,50 +52,18 @@ const defaultRuntime: PromptMeterRuntime = {
   clearInterval: (handle) => globalThis.clearInterval(handle as number),
 };
 
-function billingKind(ctx: PromptMeterContext): BillingKind {
-  const model = ctx.model;
-  if (!model) return 'unknown';
-
-  try {
-    if (typeof ctx.modelRegistry.isUsingSubscription === 'function') {
-      return ctx.modelRegistry.isUsingSubscription(model) ? 'subscription' : 'metered';
-    }
-    if (typeof ctx.modelRegistry.isUsingOAuth === 'function') {
-      return ctx.modelRegistry.isUsingOAuth(model) ? 'subscription' : 'metered';
-    }
-  } catch {
-    return 'unknown';
-  }
-
-  return 'unknown';
+function billingKind(ctx: ExtensionContext): BillingKind {
+  if (!ctx.model) return 'unknown';
+  return ctx.modelRegistry.isUsingOAuth(ctx.model) ? 'subscription' : 'metered';
 }
 
-function historyOutcome(outcome: PromptOutcome | undefined): MeterHistoryOutcome {
+function historyOutcome(outcome: AgentActivityOutcome | undefined): MeterHistoryOutcome {
   if (outcome === 'aborted') return 'canceled';
   if (outcome === 'error') return 'error';
   return 'completed';
 }
 
-function isSubscriptionBacked(ctx: PromptMeterContext): boolean {
-  const model = ctx.model;
-  if (!model) return false;
-
-  try {
-    if (typeof ctx.modelRegistry.isUsingSubscription === 'function') {
-      return ctx.modelRegistry.isUsingSubscription(model);
-    }
-    if (typeof ctx.modelRegistry.isUsingOAuth === 'function') {
-      return ctx.modelRegistry.isUsingOAuth(model);
-    }
-  } catch {
-    return false;
-  }
-
-  return false;
-}
-
-
-function safeSetStatus(ctx: PromptMeterContext, text: string | undefined): void {
+function safeSetStatus(ctx: ExtensionContext, text: string | undefined): void {
   try {
     ctx.ui.setStatus(STATUS_KEY, text);
   } catch {
@@ -199,7 +71,7 @@ function safeSetStatus(ctx: PromptMeterContext, text: string | undefined): void 
   }
 }
 
-function safeSetWorkingMessage(ctx: PromptMeterContext, text?: string): void {
+function safeSetWorkingMessage(ctx: ExtensionContext, text?: string): void {
   try {
     ctx.ui.setWorkingMessage(text);
   } catch {
@@ -207,7 +79,7 @@ function safeSetWorkingMessage(ctx: PromptMeterContext, text?: string): void {
   }
 }
 
-function clearWidget(ctx: PromptMeterContext): void {
+function clearWidget(ctx: ExtensionContext): void {
   try {
     ctx.ui.setWidget(STATUS_KEY, undefined, { placement: 'aboveEditor' });
   } catch {
@@ -216,7 +88,7 @@ function clearWidget(ctx: PromptMeterContext): void {
 }
 
 export function registerPromptMeter(
-  pi: PromptMeterExtensionAPI,
+  pi: ExtensionAPI,
   runtime: PromptMeterRuntime = defaultRuntime,
   services: PromptMeterServices = defaultServices,
 ): void {
@@ -228,10 +100,11 @@ export function registerPromptMeter(
   let currentAssistantKey: string | undefined;
   let nextAssistantKey = 1;
   let promptText = '';
-  let initiatingUserMessage: MessageLike | undefined;
+  let userEntryId: string | undefined;
+  let lastLeaf: string | null = null;
+  let includesUsageEntries = false;
 
-  const durableTranscript = typeof pi.registerEntryRenderer === 'function';
-  pi.registerEntryRenderer?.(
+  pi.registerEntryRenderer(
     METER_ENTRY_TYPE,
     (entry, _options, theme) => renderMeterHistoryEntry(entry.data, theme),
   );
@@ -242,7 +115,7 @@ export function registerPromptMeter(
     timer = undefined;
   };
 
-  const clearPromptState = (ctx: PromptMeterContext): void => {
+  const clearPromptState = (ctx: ExtensionContext): void => {
     stopTimer();
     state = undefined;
     subscription = false;
@@ -251,26 +124,28 @@ export function registerPromptMeter(
     currentAssistantKey = undefined;
     nextAssistantKey = 1;
     promptText = '';
-    initiatingUserMessage = undefined;
+    userEntryId = undefined;
+    lastLeaf = null;
+    includesUsageEntries = false;
     safeSetStatus(ctx, undefined);
     clearWidget(ctx);
     safeSetWorkingMessage(ctx);
   };
 
-  const rememberAssistantKey = (message: MessageLike, key: string): string => {
+  const rememberAssistantKey = (message: AssistantMessage, key: string): string => {
     if (typeof message.timestamp === 'number' && Number.isFinite(message.timestamp)) {
       assistantKeysByTimestamp.set(message.timestamp, key);
     }
     return key;
   };
 
-  const beginAssistant = (message: MessageLike): string => {
+  const beginAssistant = (message: AssistantMessage): string => {
     const key = rememberAssistantKey(message, `assistant:${nextAssistantKey++}`);
     currentAssistantKey = key;
     return key;
   };
 
-  const assistantKey = (message: MessageLike): string => {
+  const assistantKey = (message: AssistantMessage): string => {
     if (typeof message.timestamp === 'number' && Number.isFinite(message.timestamp)) {
       const existing = assistantKeysByTimestamp.get(message.timestamp);
       if (existing) return existing;
@@ -279,7 +154,7 @@ export function registerPromptMeter(
     return beginAssistant(message);
   };
 
-  const refreshWorking = (ctx: PromptMeterContext): void => {
+  const refreshWorking = (ctx: ExtensionContext): void => {
     if (!state?.active) return;
     safeSetWorkingMessage(
       ctx,
@@ -293,12 +168,38 @@ export function registerPromptMeter(
     );
   };
 
-  const startTimer = (ctx: PromptMeterContext): void => {
-    stopTimer();
-    timer = runtime.setInterval(() => refreshWorking(ctx), TICK_MS);
+  const collectEntries = ({ sessionManager }: ExtensionContext): void => {
+    if (!state) return;
+    const leaf = sessionManager.getLeafId();
+    if (leaf === lastLeaf) return;
+
+    let id = leaf;
+    let firstUser: string | undefined;
+    const seen = new Set<string>();
+    while (id && id !== lastLeaf && !seen.has(id)) {
+      seen.add(id);
+      const entry = sessionManager.getEntry(id);
+      if (!entry) break;
+      if (entry.type === 'message' && entry.message.role === 'user') firstUser = entry.id;
+      if (isStandaloneUsage(entry)) {
+        finalizeMessageUsage(state, `usage:${entry.id}`, entry.usage);
+        includesUsageEntries = true;
+      }
+      id = entry.parentId;
+    }
+    userEntryId ??= firstUser;
+    lastLeaf = leaf;
   };
 
-  pi.registerCommand?.('meter', {
+  const startTimer = (ctx: ExtensionContext): void => {
+    stopTimer();
+    timer = runtime.setInterval(() => {
+      collectEntries(ctx);
+      refreshWorking(ctx);
+    }, TICK_MS);
+  };
+
+  pi.registerCommand('meter', {
     description: 'Show prompt history and usage trends',
     handler: async (_args, ctx) => {
       if (ctx.mode !== 'tui') {
@@ -323,7 +224,7 @@ export function registerPromptMeter(
       );
 
       if (result.kind === 'navigate') {
-        await services.navigateToHistoryPrompt(ctx as any, {
+        await services.navigateToHistoryPrompt(ctx, {
           sessionPath: result.sessionPath,
           userEntryId: result.userEntryId,
         });
@@ -343,17 +244,11 @@ export function registerPromptMeter(
   pi.on('before_agent_start', (event, ctx) => {
     clearPromptState(ctx);
     // Empty, image-free runs are internal probes, not user prompts (e.g. /context).
-    if (!event.prompt?.trim() && !event.images?.length) return;
+    if (event.messageType !== 'user' || (!event.prompt.trim() && !event.images?.length)) return;
+    lastLeaf = ctx.sessionManager.getLeafId();
     state = createPromptMeter(runtime.now());
-    subscription = isSubscriptionBacked(ctx);
-    turnOffset = 0;
-    assistantKeysByTimestamp = new Map<number, string>();
-    currentAssistantKey = undefined;
-    nextAssistantKey = 1;
-    promptText = event.prompt ?? '';
-    initiatingUserMessage = undefined;
-    safeSetStatus(ctx, undefined);
-    clearWidget(ctx);
+    subscription = billingKind(ctx) === 'subscription';
+    promptText = event.prompt;
     refreshWorking(ctx);
     startTimer(ctx);
   });
@@ -376,10 +271,6 @@ export function registerPromptMeter(
 
   pi.on('message_start', (event) => {
     if (!state?.active) return;
-    if (event.message.role === 'user') {
-      initiatingUserMessage ??= event.message;
-      return;
-    }
     if (event.message.role === 'assistant') beginAssistant(event.message);
   });
 
@@ -434,12 +325,11 @@ export function registerPromptMeter(
 
   pi.on('agent_settled', (event, ctx) => {
     if (!state?.active) return;
-    if (event.aborted === true) setOutcome(state, 'aborted');
+    if (event.aborted) setOutcome(state, 'aborted');
 
     const settledAt = runtime.now();
     resumePromptMeter(state, settledAt);
     const elapsedMs = activeElapsedMs(state, settledAt);
-    const usage = snapshotTotals(state);
     const activity = snapshotActivity(state);
 
     state.active = false;
@@ -450,13 +340,10 @@ export function registerPromptMeter(
     let persisted = false;
 
     try {
-      const userEntryId = initiatingUserMessage
-        ? ctx.sessionManager.getEntries().find(
-            (entry) => entry.type === 'message' && entry.message === initiatingUserMessage,
-          )?.id
-        : undefined;
+      collectEntries(ctx);
+      const usage = snapshotTotals(state);
       if (userEntryId) {
-        pi.appendEntry(METER_ENTRY_TYPE, {
+        pi.appendEntry<MeterHistoryRecordV1>(METER_ENTRY_TYPE, {
           userEntryId,
           prompt: promptText,
           startedAt: state.startedAtMs,
@@ -467,6 +354,8 @@ export function registerPromptMeter(
           cacheRead: usage.cacheRead,
           cacheWrite: usage.cacheWrite,
           cost: usage.cost,
+          ...(usage.costFromProvider ? { costFromProvider: true } : {}),
+          ...(includesUsageEntries ? { includesUsageEntries: true } : {}),
           turns: activity.turns,
           toolCalls: activity.toolCalls,
           compactions: activity.compactions,
@@ -480,9 +369,9 @@ export function registerPromptMeter(
       // appendEntry can throw after persistence; retrying could duplicate the meter.
     }
 
-    if (!persisted || !durableTranscript) {
+    if (!persisted) {
       try {
-        ctx.ui.notify?.('Prompt meter transcript unavailable; no fallback meter was created.', 'warning');
+        ctx.ui.notify('Prompt meter transcript unavailable; no fallback meter was created.', 'warning');
       } catch {
         // Notifications are best-effort.
       }
@@ -490,6 +379,6 @@ export function registerPromptMeter(
   });
 }
 
-export default function piPromptMeter(pi: PromptMeterExtensionAPI): void {
+export default function piPromptMeter(pi: ExtensionAPI): void {
   registerPromptMeter(pi);
 }
